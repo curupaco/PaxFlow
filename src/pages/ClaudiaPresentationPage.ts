@@ -201,7 +201,7 @@ export class ClaudiaPresentationPage {
                 <div class="flex justify-start">
                   <div class="bg-indigo-50 text-indigo-950 p-3.5 rounded-2xl rounded-tl-xs max-w-[85%] border border-indigo-200 shadow-xs space-y-2">
                     <p>Perfeito, Carlos! Já montei o seu dossiê aqui com todo o carinho.</p>
-                    <p>O <strong>Rafael Costa</strong> é o nosso consultor especialista em Caribe e está assumindo a nossa conversa agora mesmo para te apresentar as melhores opções de resorts e voos!</p>
+                    <p>O <strong>Rafael Costa</strong> é o nosso consultor especialista em Caribe e está assumindo a nossa conversa agora mesmo para te apresentar as melhores opções de hospedagens e voos!</p>
                     <div class="text-[9px] text-indigo-600 font-bold text-right mt-1">🚀 Lead Qualificado & Orçamento criado no PaxFlow!</div>
                   </div>
                 </div>
