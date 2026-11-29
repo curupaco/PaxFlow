@@ -50,64 +50,107 @@ export class ClaudiaPresentationPage {
           </div>
         </header>
 
-        <!-- Hero Section com Claudia Grande e Texto Sobreposto -->
-        <section class="relative min-h-[580px] sm:min-h-[660px] flex items-center justify-center px-4 sm:px-8 overflow-hidden bg-slate-900 border-b border-slate-200">
-          <!-- Imagem de Fundo Gigante da Claudia com Overlays para Legibilidade Máxima -->
-          <div class="absolute inset-0 z-0">
-            <img src="/claudia-avatar.png" alt="Claudia - Concierge Virtual PaxFlow" class="w-full h-full object-cover object-top opacity-55 sm:opacity-65 filter brightness-90 saturate-110 transform scale-105" />
-            <!-- Gradiente Superior para suavizar o header -->
-            <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/75 to-slate-950/90"></div>
-            <!-- Brilho sutil radial focado no centro -->
-            <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-indigo-900/30 via-slate-950/60 to-slate-950/95"></div>
-          </div>
-
-          <div class="max-w-4xl mx-auto text-center relative z-10 py-12 sm:py-20 space-y-6">
+        <!-- Hero Section com Apresentação Visual e Destaque da Claudia -->
+        <section class="relative pt-12 sm:pt-20 pb-16 sm:pb-20 px-4 sm:px-8 overflow-hidden bg-gradient-to-b from-white via-indigo-50/20 to-slate-50 border-b border-slate-200">
+          <div class="max-w-6xl mx-auto">
             
-            <!-- Badges de Status -->
-            <div class="flex flex-wrap items-center justify-center gap-2.5">
-              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold backdrop-blur-md">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>Claudia Ativa 24h</span>
-              </span>
+            <div class="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              
+              <!-- Coluna de Texto Principal (7 colunas) -->
+              <div class="lg:col-span-7 space-y-6 text-left">
+                <!-- Badges de Status -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Claudia Ativa 24h</span>
+                  </span>
 
-              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-bold backdrop-blur-md">
-                <span>⚡ Integrada ao Digisac & Instagram</span>
-              </span>
+                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold">
+                    <span>⚡ Integrada ao Digisac & Instagram</span>
+                  </span>
+                </div>
+
+                <h1 class="text-3xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-normal leading-[1.15]">
+                  Conheça a <span class="bg-gradient-to-r from-indigo-600 via-indigo-500 to-sky-600 bg-clip-text text-transparent inline-block pr-2">Claudia</span>
+                  <br />
+                  A Concierge de Vendas que Trabalha 24h para a Agência.
+                </h1>
+
+                <p class="text-base sm:text-lg text-slate-600 font-normal leading-relaxed">
+                  Transforme comentários no Instagram e mensagens soltas de WhatsApp em <strong>orçamentos qualificados no PaxFlow</strong>. O vendedor humano entra em cena apenas com os dados essenciais prontos para fechar.
+                </p>
+
+                <!-- Mini Destaque Comercial -->
+                <div class="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-lg shrink-0">
+                    ✈️
+                  </div>
+                  <div class="text-xs sm:text-sm text-slate-600">
+                    <strong class="text-slate-900">Identidade Visual Oficial:</strong> Personalizada exclusivamente com visual humanizado 3D de alta simpatia, transmitindo acolhimento e credibilidade imediata ao passageiro.
+                  </div>
+                </div>
+              </div>
+
+              <!-- Coluna do Avatar da Claudia em Destaque Grandão com Botão de Zoom (5 colunas) -->
+              <div class="lg:col-span-5 flex flex-col items-center justify-center">
+                <div class="relative w-full max-w-[340px] sm:max-w-[380px] group">
+                  <!-- Efeito de Aura Decorativa no Fundo -->
+                  <div class="absolute -inset-1.5 bg-gradient-to-tr from-indigo-500 via-sky-400 to-indigo-600 rounded-3xl blur-md opacity-35 group-hover:opacity-60 transition duration-300"></div>
+
+                  <!-- Container da Imagem com Gatilho de Zoom -->
+                  <button id="btn-zoom-avatar" type="button" class="relative w-full aspect-square rounded-3xl bg-slate-900 overflow-hidden border-2 border-white shadow-2xl block cursor-pointer transition transform group-hover:scale-[1.02] text-left">
+                    <img src="/claudia-avatar.png" alt="Avatar Oficial da Claudia" class="w-full h-full object-cover object-center filter saturate-105" />
+                    
+                    <!-- Overlay de Ação de Zoom ao Passar o Mouse -->
+                    <div class="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 text-white backdrop-blur-xs">
+                      <div class="w-12 h-12 rounded-full bg-white/20 border border-white/50 flex items-center justify-center text-white shadow-lg">
+                        <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" /></svg>
+                      </div>
+                      <span class="text-xs font-bold tracking-wide uppercase bg-black/60 px-3 py-1 rounded-full border border-white/30">Clique para Ampliar</span>
+                    </div>
+
+                    <!-- Badge Inferior na Imagem -->
+                    <div class="absolute bottom-3 left-3 right-3 bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-slate-200/80 shadow-md flex items-center justify-between">
+                      <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span class="text-xs font-black text-slate-800">Claudia (Avatar WhatsApp)</span>
+                      </div>
+                      <span class="text-[11px] font-bold text-indigo-600 flex items-center gap-1">
+                        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" /></svg>
+                        Ampliar
+                      </span>
+                    </div>
+                  </button>
+                </div>
+                <p class="text-[11px] text-slate-400 font-medium mt-3 text-center">Identidade visual oficial criada para o WhatsApp Comercial da agência</p>
+              </div>
+
             </div>
 
-            <h1 class="text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-normal leading-[1.2] sm:leading-[1.15] drop-shadow-md">
-              Conheça a <span class="bg-gradient-to-r from-indigo-300 via-sky-300 to-indigo-100 bg-clip-text text-transparent inline-block pr-2">Claudia</span>
-              <br class="hidden sm:inline" />
-              A Concierge de Vendas que Trabalha 24 Horas para a Agência.
-            </h1>
-
-            <p class="text-base sm:text-lg text-slate-200 max-w-2xl mx-auto font-normal leading-relaxed drop-shadow">
-              Transforme comentários no Instagram e mensagens soltas de WhatsApp em <strong>orçamentos qualificados no PaxFlow</strong>. O vendedor humano entra em cena apenas com os dados essenciais prontos para fechar.
-            </p>
-
-            <!-- KPI Cards em Grid Responsivo Sobrepostos com Efeito Glassmorphism -->
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 pt-4 sm:pt-6 text-left">
-              <div class="bg-white/90 backdrop-blur-md border border-white/40 p-4 sm:p-5 rounded-2xl shadow-lg">
+            <!-- KPI Cards em Grid Responsivo -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 pt-10 sm:pt-14 text-left">
+              <div class="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-xs">
                 <div class="text-2xl">⚡</div>
                 <div class="text-xl sm:text-2xl font-black text-slate-900 mt-1.5 sm:mt-2">Menos de 3s</div>
-                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Tempo de resposta inicial 24 horas</div>
+                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Tempo de resposta inicial 24 horas</div>
               </div>
-              <div class="bg-white/90 backdrop-blur-md border border-white/40 p-4 sm:p-5 rounded-2xl shadow-lg">
+              <div class="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-xs">
                 <div class="text-2xl">🎯</div>
                 <div class="text-xl sm:text-2xl font-black text-emerald-600 mt-1.5 sm:mt-2">Zero Curiosos</div>
-                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Filtra contatos vazios antes da equipe</div>
+                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Filtra contatos vazios antes da equipe</div>
               </div>
-              <div class="bg-white/90 backdrop-blur-md border border-white/40 p-4 sm:p-5 rounded-2xl shadow-lg">
+              <div class="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-xs">
                 <div class="text-2xl">🤝</div>
                 <div class="text-xl sm:text-2xl font-black text-indigo-600 mt-1.5 sm:mt-2">Sem Troca de App</div>
-                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Vendedor atende no Digisac atual</div>
+                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Vendedor atende no Digisac atual</div>
               </div>
-              <div class="bg-white/95 backdrop-blur-md border border-indigo-200 p-4 sm:p-5 rounded-2xl shadow-lg bg-gradient-to-br from-white/95 to-indigo-50/70">
+              <div class="bg-white border border-indigo-200/80 p-4 sm:p-5 rounded-2xl shadow-xs bg-gradient-to-br from-white to-indigo-50/40">
                 <div class="text-2xl">💰</div>
                 <div class="text-xl sm:text-2xl font-black text-indigo-600 mt-1.5 sm:mt-2">R$ 2,40</div>
-                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Por lead qualificado e entregue</div>
+                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Por lead qualificado e entregue</div>
               </div>
             </div>
+
           </div>
         </section>
 
@@ -559,6 +602,40 @@ export class ClaudiaPresentationPage {
         <footer class="py-8 px-4 sm:px-8 border-t border-slate-200 text-center text-xs text-slate-400 bg-slate-50">
           PaxFlow Claudia™ — Desenvolvido com exclusividade para o ecossistema PaxFlow. © 2026.
         </footer>
+
+        <!-- Modal Lightbox / Zoom da Imagem da Claudia -->
+        <div id="modal-zoom-avatar" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-4 transition-all">
+          <div class="relative max-w-xl w-full bg-white rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 border border-slate-200">
+            <!-- Cabeçalho do Modal -->
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+                <div>
+                  <h3 class="font-extrabold text-slate-900 text-sm sm:text-base">Claudia — Identidade Visual Oficial</h3>
+                  <p class="text-[11px] text-slate-500">Avatar do perfil comercial de WhatsApp e redes da agência</p>
+                </div>
+              </div>
+              <button id="btn-close-zoom-avatar" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center font-bold text-sm transition cursor-pointer">
+                ✕
+              </button>
+            </div>
+
+            <!-- Imagem Ampliada em Alta Resolução -->
+            <div class="relative rounded-2xl overflow-hidden bg-slate-900 shadow-inner border border-slate-200 flex items-center justify-center">
+              <img src="/claudia-avatar.png" alt="Claudia Avatar Grande" class="w-full max-h-[65vh] object-contain" />
+            </div>
+
+            <!-- Rodapé Explicativo -->
+            <div class="text-xs text-slate-600 flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+              <span>Estilo 3D humanizado • Irreverente, empática e profissional</span>
+              <a href="/claudia-avatar.png" target="_blank" download="claudia-avatar.png" class="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs border border-indigo-200/80 transition flex items-center gap-1.5">
+                <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                <span>Baixar Imagem Original</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
       </div>
     `;
   }
@@ -566,6 +643,39 @@ export class ClaudiaPresentationPage {
   private setupEventListeners(): void {
     document.getElementById('btn-print-presentation')?.addEventListener('click', () => {
       window.print();
+    });
+
+    // Zoom do Avatar da Claudia
+    const modal = document.getElementById('modal-zoom-avatar');
+    const btnOpen = document.getElementById('btn-zoom-avatar');
+    const btnClose = document.getElementById('btn-close-zoom-avatar');
+
+    const openModal = () => {
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+    };
+
+    const closeModal = () => {
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    };
+
+    btnOpen?.addEventListener('click', openModal);
+    btnClose?.addEventListener('click', closeModal);
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        closeModal();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+      }
     });
   }
 }
