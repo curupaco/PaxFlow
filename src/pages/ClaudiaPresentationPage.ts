@@ -86,8 +86,8 @@ export class ClaudiaPresentationPage {
               </div>
               <div class="bg-slate-900/60 border border-slate-800 p-5 rounded-2xl">
                 <span class="text-2xl">💰</span>
-                <div class="text-2xl font-black text-amber-300 mt-2">&lt; R$ 15 /mês</div>
-                <div class="text-xs text-slate-400 font-medium">Custo de IA para o volume atual</div>
+                <div class="text-2xl font-black text-amber-300 mt-2">R$ 2,40</div>
+                <div class="text-xs text-slate-400 font-medium">Por lead qualificado e entregue</div>
               </div>
             </div>
           </div>
@@ -267,13 +267,13 @@ export class ClaudiaPresentationPage {
           </div>
         </section>
 
-        <!-- Estimativa Realista de Custos -->
+        <!-- Estimativa Realista de Custos e Sustentação -->
         <section class="py-16 px-6">
           <div class="max-w-5xl mx-auto space-y-10">
             <div class="text-center max-w-2xl mx-auto">
               <h2 class="text-xs font-black uppercase tracking-widest text-indigo-400 mb-2">Transparência Financeira</h2>
               <p class="text-3xl font-black text-white">Quanto custa para rodar a Claudia?</p>
-              <p class="text-sm text-slate-400 mt-2">Diferente de bots com mensalidades em dólar, você paga estritamente pelo consumo.</p>
+              <p class="text-sm text-slate-400 mt-2">Modelo sob medida por lead qualificado entregue: sem desperdício e com margem para sustentação e curadoria.</p>
             </div>
 
             <div class="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
@@ -281,38 +281,54 @@ export class ClaudiaPresentationPage {
                 <thead class="bg-slate-950 text-slate-400 text-[11px] uppercase tracking-wider font-black border-b border-slate-800">
                   <tr>
                     <th class="p-5">Componente</th>
-                    <th class="p-5">Regra de Cobrança</th>
-                    <th class="p-5 text-right">Volume Atual (~50 a 100 leads/mês)</th>
+                    <th class="p-5">O que contempla</th>
+                    <th class="p-5 text-right">Volume (~50 a 100 leads qualificados/mês)</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-800 text-slate-300">
                   <tr>
-                    <td class="p-5 font-bold text-white">WhatsApp (via Digisac)</td>
-                    <td class="p-5 text-xs text-slate-400">Mensagens enviadas pela API do Digisac que a agência já paga mensalmente</td>
-                    <td class="p-5 text-right font-black text-emerald-400">R$ 0,00 (Já incluso)</td>
+                    <td class="p-5 font-bold text-white">WhatsApp Oficial (via Digisac)</td>
+                    <td class="p-5 text-xs text-slate-400">Tráfego de mensagens pela API do Digisac que a agência já contrata mensalmente</td>
+                    <td class="p-5 text-right font-black text-emerald-400">R$ 0,00 (Já contratado)</td>
                   </tr>
                   <tr>
                     <td class="p-5 font-bold text-white">Instagram Graph API</td>
-                    <td class="p-5 text-xs text-slate-400">Cota oficial gratuita da Meta para empresas</td>
+                    <td class="p-5 text-xs text-slate-400">Cota oficial gratuita da Meta para atendimento a clientes</td>
                     <td class="p-5 text-right font-black text-emerald-400">R$ 0,00</td>
                   </tr>
                   <tr>
-                    <td class="p-5 font-bold text-white">Hospedagem Supabase</td>
-                    <td class="p-5 text-xs text-slate-400">Funções Edge rodam no plano já contratado do PaxFlow</td>
-                    <td class="p-5 text-right font-black text-emerald-400">R$ 0,00</td>
+                    <td class="p-5 font-bold text-white">Infraestrutura Backend (Supabase)</td>
+                    <td class="p-5 text-xs text-slate-400">Funções Edge e banco relacional no plano ativo do PaxFlow</td>
+                    <td class="p-5 text-right font-black text-emerald-400">R$ 0,00 (Incluso)</td>
                   </tr>
                   <tr>
-                    <td class="p-5 font-bold text-white">Inteligência Artificial (Google Gemini)</td>
-                    <td class="p-5 text-xs text-slate-400">~R$ 0,02 por triagem completa (6 a 8 mensagens + áudio)</td>
-                    <td class="p-5 text-right font-black text-emerald-400">~R$ 2,00 a R$ 6,00 /mês</td>
+                    <td class="p-5 font-bold text-white">Claudia: IA, Curadoria & Sustentação</td>
+                    <td class="p-5 text-xs text-slate-400">
+                      <strong>R$ 2,40 por lead qualificado entregue pronto</strong><br/>
+                      <span class="text-slate-500">Inclui consumo de tokens de IA (áudios e textos), calibração contínua de prompts, monitoramento de webhooks e garantia de estabilidade técnica.</span>
+                    </td>
+                    <td class="p-5 text-right font-black text-amber-300">~R$ 120,00 a R$ 240,00 /mês</td>
                   </tr>
                   <tr class="bg-indigo-950/20 font-bold text-white border-t-2 border-indigo-500/30">
-                    <td class="p-5 text-base">CUSTO MENSAL TOTAL ESTIMADO</td>
-                    <td class="p-5 text-xs text-indigo-300">Economia de 95% comparado a bots externos (ManyChat/Z-Pro: R$ 350+)</td>
-                    <td class="p-5 text-right text-xl font-black text-indigo-300">&lt; R$ 10,00 /mês</td>
+                    <td class="p-5 text-base">INVESTIMENTO MENSAL ESTIMADO</td>
+                    <td class="p-5 text-xs text-indigo-300">
+                      Comparação: Plataformas de bot cobram R$ 400 a R$ 800 fixos e ainda exigem trabalho manual para cadastrar no PaxFlow.
+                    </td>
+                    <td class="p-5 text-right text-xl font-black text-indigo-300">~R$ 120,00 a R$ 240,00 /mês</td>
                   </tr>
                 </tbody>
               </table>
+            </div>
+
+            <!-- Box explicativo de ROI -->
+            <div class="bg-indigo-950/30 border border-indigo-500/30 rounded-2xl p-6 text-sm text-slate-300 flex items-start gap-4">
+              <span class="text-3xl">💡</span>
+              <div class="space-y-1">
+                <div class="font-black text-white text-base">O Raciocínio de Retorno sobre Investimento (ROI)</div>
+                <p class="text-xs text-slate-400 leading-relaxed">
+                  No tráfego pago (Google e Meta Ads), a agência investe entre R$ 20 e R$ 50 para gerar um clique que muitas vezes é um curioso descompromissado. Ter a Claudia acolhendo, filtrando curiosos e entregando um lead <strong>com nome, destino, período, passageiros e cadastro no PaxFlow por R$ 2,40</strong> significa que uma única venda de pacote fechada no mês (comissão média de R$ 800 a R$ 1.500) paga a operação da Claudia pelo ano inteiro.
+                </p>
+              </div>
             </div>
           </div>
         </section>
