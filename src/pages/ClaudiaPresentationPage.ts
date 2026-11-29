@@ -41,11 +41,7 @@ export class ClaudiaPresentationPage {
 
             <!-- Botões de Ação com Layout Limpo e Alinhado -->
             <div class="flex items-center gap-2 shrink-0">
-              <a href="#/login" class="px-3 sm:px-4 py-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/90 rounded-xl transition flex items-center gap-1.5 whitespace-nowrap">
-                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
-                <span>Acessar PaxFlow</span>
-              </a>
-              <button id="btn-print-presentation" class="px-3 sm:px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+              <button id="btn-print-presentation" class="px-3.5 sm:px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                 <span class="hidden sm:inline">Imprimir / Salvar PDF</span>
                 <span class="sm:hidden">PDF</span>
@@ -54,59 +50,62 @@ export class ClaudiaPresentationPage {
           </div>
         </header>
 
-        <!-- Hero Section -->
-        <section class="relative pt-10 sm:pt-16 pb-12 sm:pb-16 px-4 sm:px-8 overflow-hidden bg-gradient-to-b from-white via-indigo-50/20 to-slate-50">
-          <div class="max-w-5xl mx-auto text-center relative z-10 space-y-6">
-            
-            <!-- Badges e Apresentação do Avatar -->
-            <div class="flex flex-col items-center justify-center gap-4">
-              <div class="relative group">
-                <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl p-1 bg-gradient-to-tr from-indigo-500 via-sky-400 to-indigo-600 shadow-xl shadow-indigo-600/25 transition-transform duration-300 group-hover:scale-105">
-                  <img src="/claudia-avatar.png" alt="Claudia - Concierge Virtual PaxFlow" class="w-full h-full object-cover rounded-[22px] bg-slate-900" />
-                </div>
-                <span class="absolute -bottom-2 bg-emerald-500 text-white font-black text-[10px] tracking-wider uppercase px-2.5 py-0.5 rounded-full shadow-md border-2 border-white flex items-center gap-1 left-1/2 -translate-x-1/2">
-                  <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-                  24/7 Ativa
-                </span>
-              </div>
+        <!-- Hero Section com Claudia Grande e Texto Sobreposto -->
+        <section class="relative min-h-[580px] sm:min-h-[660px] flex items-center justify-center px-4 sm:px-8 overflow-hidden bg-slate-900 border-b border-slate-200">
+          <!-- Imagem de Fundo Gigante da Claudia com Overlays para Legibilidade Máxima -->
+          <div class="absolute inset-0 z-0">
+            <img src="/claudia-avatar.png" alt="Claudia - Concierge Virtual PaxFlow" class="w-full h-full object-cover object-top opacity-55 sm:opacity-65 filter brightness-90 saturate-110 transform scale-105" />
+            <!-- Gradiente Superior para suavizar o header -->
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/75 to-slate-950/90"></div>
+            <!-- Brilho sutil radial focado no centro -->
+            <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-indigo-900/30 via-slate-950/60 to-slate-950/95"></div>
+          </div>
 
-              <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs font-bold shadow-xs">
-                <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>Inteligência Comercial Híbrida: 100% Integrada ao Digisac & Instagram</span>
-              </div>
+          <div class="max-w-4xl mx-auto text-center relative z-10 py-12 sm:py-20 space-y-6">
+            
+            <!-- Badges de Status -->
+            <div class="flex flex-wrap items-center justify-center gap-2.5">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold backdrop-blur-md">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>Claudia Ativa 24h</span>
+              </span>
+
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-bold backdrop-blur-md">
+                <span>⚡ Integrada ao Digisac & Instagram</span>
+              </span>
             </div>
 
-            <h1 class="text-3xl sm:text-5xl md:text-6xl font-black text-slate-900 tracking-normal leading-[1.2] sm:leading-[1.15]">
-              Conheça a <span class="bg-gradient-to-r from-indigo-600 via-indigo-500 to-sky-600 bg-clip-text text-transparent inline-block pr-2">Claudia</span>
+            <h1 class="text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-normal leading-[1.2] sm:leading-[1.15] drop-shadow-md">
+              Conheça a <span class="bg-gradient-to-r from-indigo-300 via-sky-300 to-indigo-100 bg-clip-text text-transparent inline-block pr-2">Claudia</span>
               <br class="hidden sm:inline" />
               A Concierge de Vendas que Trabalha 24 Horas para a Agência.
             </h1>
 
-            <p class="text-base sm:text-lg text-slate-600 max-w-3xl mx-auto font-normal leading-relaxed">
+            <p class="text-base sm:text-lg text-slate-200 max-w-2xl mx-auto font-normal leading-relaxed drop-shadow">
               Transforme comentários no Instagram e mensagens soltas de WhatsApp em <strong>orçamentos qualificados no PaxFlow</strong>. O vendedor humano entra em cena apenas com os dados essenciais prontos para fechar.
             </p>
 
-            <!-- KPI Cards em Grid Responsivo -->
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 pt-6 sm:pt-8 text-left">
-              <div class="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-xs">
+            <!-- KPI Cards em Grid Responsivo Sobrepostos com Efeito Glassmorphism -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 pt-4 sm:pt-6 text-left">
+              <div class="bg-white/90 backdrop-blur-md border border-white/40 p-4 sm:p-5 rounded-2xl shadow-lg">
                 <div class="text-2xl">⚡</div>
                 <div class="text-xl sm:text-2xl font-black text-slate-900 mt-1.5 sm:mt-2">Menos de 3s</div>
-                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Tempo de resposta inicial 24 horas</div>
+                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Tempo de resposta inicial 24 horas</div>
               </div>
-              <div class="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-xs">
+              <div class="bg-white/90 backdrop-blur-md border border-white/40 p-4 sm:p-5 rounded-2xl shadow-lg">
                 <div class="text-2xl">🎯</div>
                 <div class="text-xl sm:text-2xl font-black text-emerald-600 mt-1.5 sm:mt-2">Zero Curiosos</div>
-                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Filtra contatos vazios antes da equipe</div>
+                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Filtra contatos vazios antes da equipe</div>
               </div>
-              <div class="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-xs">
+              <div class="bg-white/90 backdrop-blur-md border border-white/40 p-4 sm:p-5 rounded-2xl shadow-lg">
                 <div class="text-2xl">🤝</div>
                 <div class="text-xl sm:text-2xl font-black text-indigo-600 mt-1.5 sm:mt-2">Sem Troca de App</div>
-                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Vendedor atende no Digisac atual</div>
+                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Vendedor atende no Digisac atual</div>
               </div>
-              <div class="bg-white border border-indigo-200/80 p-4 sm:p-5 rounded-2xl shadow-xs bg-gradient-to-br from-white to-indigo-50/40">
+              <div class="bg-white/95 backdrop-blur-md border border-indigo-200 p-4 sm:p-5 rounded-2xl shadow-lg bg-gradient-to-br from-white/95 to-indigo-50/70">
                 <div class="text-2xl">💰</div>
                 <div class="text-xl sm:text-2xl font-black text-indigo-600 mt-1.5 sm:mt-2">R$ 2,40</div>
-                <div class="text-[11px] sm:text-xs text-slate-500 font-medium">Por lead qualificado e entregue</div>
+                <div class="text-[11px] sm:text-xs text-slate-600 font-medium">Por lead qualificado e entregue</div>
               </div>
             </div>
           </div>
