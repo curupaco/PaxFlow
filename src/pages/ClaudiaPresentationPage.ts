@@ -21,45 +21,65 @@ export class ClaudiaPresentationPage {
     this.container.innerHTML = `
       <div class="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-indigo-500 selection:text-white">
         
-        <!-- Navigation Header (Tema Claro Elegante) -->
-        <header class="sticky top-0 z-50 bg-white/85 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 py-3.5 shadow-xs">
-          <div class="max-w-7xl mx-auto flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="h-10 w-10 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center shadow-md shadow-indigo-600/20 text-white font-black text-xl tracking-tighter">
-                C
+        <!-- Navigation Header (Tema Claro Elegante & Responsivo) -->
+        <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 py-3.5 shadow-xs">
+          <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <!-- Logo & Brand -->
+            <div class="flex items-center gap-3 shrink-0">
+              <div class="relative group">
+                <img src="/claudia-avatar.png" alt="Claudia Avatar" class="h-10 w-10 rounded-2xl object-cover shadow-md shadow-indigo-600/20 border-2 border-indigo-200/80 ring-2 ring-indigo-500/10 transition group-hover:scale-105" />
+                <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full"></span>
               </div>
               <div>
                 <div class="flex items-center gap-2">
                   <span class="font-black text-lg text-slate-900 tracking-tight">PaxFlow</span>
                   <span class="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/60">Claudia™ AI</span>
                 </div>
-                <p class="text-[11px] text-slate-500 font-medium hidden sm:block">Apresentação Estratégica para Diretoria & Sócios</p>
+                <p class="text-[11px] text-slate-500 font-medium hidden md:block">Apresentação Estratégica para Diretoria & Sócios</p>
               </div>
             </div>
 
-            <div class="flex items-center gap-2.5">
-              <a href="#/login" class="px-3.5 py-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-xl transition">
-                Acessar PaxFlow
+            <!-- Botões de Ação com Layout Limpo e Alinhado -->
+            <div class="flex items-center gap-2 shrink-0">
+              <a href="#/login" class="px-3 sm:px-4 py-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/90 rounded-xl transition flex items-center gap-1.5 whitespace-nowrap">
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" /></svg>
+                <span>Acessar PaxFlow</span>
               </a>
-              <button id="btn-print-presentation" class="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/15 transition flex items-center gap-1.5 cursor-pointer">
+              <button id="btn-print-presentation" class="px-3 sm:px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
-                <span>Imprimir / PDF</span>
+                <span class="hidden sm:inline">Imprimir / Salvar PDF</span>
+                <span class="sm:hidden">PDF</span>
               </button>
             </div>
           </div>
         </header>
 
         <!-- Hero Section -->
-        <section class="relative pt-12 sm:pt-20 pb-12 sm:pb-16 px-4 sm:px-8 overflow-hidden bg-gradient-to-b from-white via-indigo-50/20 to-slate-50">
+        <section class="relative pt-10 sm:pt-16 pb-12 sm:pb-16 px-4 sm:px-8 overflow-hidden bg-gradient-to-b from-white via-indigo-50/20 to-slate-50">
           <div class="max-w-5xl mx-auto text-center relative z-10 space-y-6">
-            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs font-bold shadow-xs">
-              <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Inteligência Comercial Híbrida: 100% Integrada ao Digisac & Instagram</span>
+            
+            <!-- Badges e Apresentação do Avatar -->
+            <div class="flex flex-col items-center justify-center gap-4">
+              <div class="relative group">
+                <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl p-1 bg-gradient-to-tr from-indigo-500 via-sky-400 to-indigo-600 shadow-xl shadow-indigo-600/25 transition-transform duration-300 group-hover:scale-105">
+                  <img src="/claudia-avatar.png" alt="Claudia - Concierge Virtual PaxFlow" class="w-full h-full object-cover rounded-[22px] bg-slate-900" />
+                </div>
+                <span class="absolute -bottom-2 bg-emerald-500 text-white font-black text-[10px] tracking-wider uppercase px-2.5 py-0.5 rounded-full shadow-md border-2 border-white flex items-center gap-1 left-1/2 -translate-x-1/2">
+                  <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                  24/7 Ativa
+                </span>
+              </div>
+
+              <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-xs font-bold shadow-xs">
+                <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>Inteligência Comercial Híbrida: 100% Integrada ao Digisac & Instagram</span>
+              </div>
             </div>
 
-            <h1 class="text-3xl sm:text-5xl md:text-6xl font-black text-slate-900 tracking-tight leading-[1.15]">
-              Conheça a <span class="bg-gradient-to-r from-indigo-600 via-indigo-500 to-sky-600 bg-clip-text text-transparent">Claudia</span>.<br/>
-              A Concierge de Vendas que Trabalha 24/7 para a Nossa Agência.
+            <h1 class="text-3xl sm:text-5xl md:text-6xl font-black text-slate-900 tracking-normal leading-[1.2] sm:leading-[1.15]">
+              Conheça a <span class="bg-gradient-to-r from-indigo-600 via-indigo-500 to-sky-600 bg-clip-text text-transparent inline-block pr-2">Claudia</span>
+              <br class="hidden sm:inline" />
+              A Concierge de Vendas que Trabalha 24 Horas para a Agência.
             </h1>
 
             <p class="text-base sm:text-lg text-slate-600 max-w-3xl mx-auto font-normal leading-relaxed">
@@ -104,8 +124,9 @@ export class ClaudiaPresentationPage {
             <!-- Mockup de WhatsApp Clean -->
             <div class="bg-slate-100/80 border border-slate-300/80 rounded-3xl p-4 sm:p-6 shadow-inner max-w-2xl mx-auto space-y-4">
               <div class="flex items-center gap-3 pb-3 border-b border-slate-200">
-                <div class="w-10 h-10 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">
-                  C
+                <div class="relative shrink-0">
+                  <img src="/claudia-avatar.png" alt="Claudia Avatar WhatsApp" class="w-11 h-11 rounded-full object-cover shadow-sm border border-indigo-300/80" />
+                  <span class="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full"></span>
                 </div>
                 <div>
                   <div class="font-extrabold text-xs sm:text-sm text-slate-900 flex items-center gap-1.5">
@@ -276,76 +297,88 @@ export class ClaudiaPresentationPage {
           </div>
         </section>
 
-        <!-- NOVO FORMATO DE CUSTOS: CARDS MOBILE-FIRST (Adeus Tabela Quebrada) -->
-        <section class="py-12 sm:py-16 px-4 sm:px-8 bg-slate-100/60 border-t border-slate-200">
+        <!-- NOVO FORMATO DE CUSTOS: CARDS MOBILE-FIRST COM DETALHAMENTO TRANSPARENTE -->
+        <section class="py-12 sm:py-16 px-4 sm:px-8 bg-slate-100/70 border-t border-slate-200">
           <div class="max-w-5xl mx-auto space-y-8 sm:space-y-10">
             <div class="text-center max-w-2xl mx-auto">
-              <span class="text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full border border-indigo-200/60">Transparência Financeira</span>
-              <h2 class="text-2xl sm:text-3xl font-black text-slate-900 mt-2">Investimento Realista e Sustentação</h2>
-              <p class="text-xs sm:text-sm text-slate-500 mt-1">Modelo claro por lead qualificado entregue: sem desperdício e com margem para sustentação técnica contínua.</p>
+              <span class="text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full border border-indigo-200/60">Transparência Financeira Absoluta</span>
+              <h2 class="text-2xl sm:text-3xl font-black text-slate-900 mt-2">Investimento Realista e Sustentação Técnica</h2>
+              <p class="text-xs sm:text-sm text-slate-500 mt-1">Veja detalhadamente o que já está coberto pela estrutura atual e como é composto o valor por lead qualificado.</p>
             </div>
 
-            <!-- Grid de Cards de Custos (100% Responsivo no Celular e Desktop) -->
+            <!-- Grid de Cards de Custos (Com todo o detalhamento explicativo de cada item) -->
             <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <!-- Card 1: WhatsApp -->
-              <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs space-y-3 flex flex-col justify-between">
-                <div>
+              <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs space-y-4 flex flex-col justify-between">
+                <div class="space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-black uppercase tracking-wider text-slate-400">Canal WhatsApp</span>
                     <span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">Já Contratado</span>
                   </div>
-                  <div class="font-extrabold text-slate-900 text-sm mt-2">API do Digisac Atual</div>
-                  <p class="text-xs text-slate-500 mt-1 leading-relaxed">Mensagens de entrada e saída aproveitam a assinatura que a agência já mantém ativa.</p>
+                  <div class="font-extrabold text-slate-900 text-sm">API Oficial do Digisac</div>
+                  <div class="text-xs text-slate-600 space-y-1.5 leading-relaxed">
+                    <p>• <strong>Como funciona</strong>: Todas as mensagens enviadas e recebidas pela Claudia utilizam a infraestrutura e a assinatura mensal que a agência já paga ao Digisac.</p>
+                    <p>• <strong>Vantagem</strong>: Não exige novo número de celular, nem chip adicional, nem novas licenças de usuários.</p>
+                  </div>
                 </div>
                 <div class="pt-3 border-t border-slate-100 flex items-baseline justify-between">
-                  <span class="text-[11px] text-slate-400 font-medium">Custo Adicional:</span>
+                  <span class="text-[11px] text-slate-400 font-bold">Custo Adicional:</span>
                   <span class="text-base font-black text-emerald-600">R$ 0,00</span>
                 </div>
               </div>
 
               <!-- Card 2: Instagram -->
-              <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs space-y-3 flex flex-col justify-between">
-                <div>
+              <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs space-y-4 flex flex-col justify-between">
+                <div class="space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-black uppercase tracking-wider text-slate-400">Canal Instagram</span>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">Gratuito</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">Cota Gratuita</span>
                   </div>
-                  <div class="font-extrabold text-slate-900 text-sm mt-2">Meta Graph API</div>
-                  <p class="text-xs text-slate-500 mt-1 leading-relaxed">Comentários e DMs operam na cota oficial gratuita fornecida pela Meta para perfis comerciais.</p>
+                  <div class="font-extrabold text-slate-900 text-sm">Meta Graph API Oficial</div>
+                  <div class="text-xs text-slate-600 space-y-1.5 leading-relaxed">
+                    <p>• <strong>Como funciona</strong>: A Meta disponibiliza gratuitamente às empresas a API oficial para responder comentários em posts e mensagens no Direct.</p>
+                    <p>• <strong>Vantagem</strong>: Zero custo de ferramentas intermediárias como ManyChat (que cobram de R$ 250 a R$ 600 em dólar).</p>
+                  </div>
                 </div>
                 <div class="pt-3 border-t border-slate-100 flex items-baseline justify-between">
-                  <span class="text-[11px] text-slate-400 font-medium">Custo Adicional:</span>
+                  <span class="text-[11px] text-slate-400 font-bold">Custo Adicional:</span>
                   <span class="text-base font-black text-emerald-600">R$ 0,00</span>
                 </div>
               </div>
 
               <!-- Card 3: Backend PaxFlow -->
-              <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs space-y-3 flex flex-col justify-between">
-                <div>
+              <div class="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs space-y-4 flex flex-col justify-between">
+                <div class="space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-black uppercase tracking-wider text-slate-400">Hospedagem & BD</span>
-                    <span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">Incluso</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">Incluso no PaxFlow</span>
                   </div>
-                  <div class="font-extrabold text-slate-900 text-sm mt-2">Supabase Cloud PaxFlow</div>
-                  <p class="text-xs text-slate-500 mt-1 leading-relaxed">Funções Edge e banco de dados rodam na capacidade já dimensionada do sistema.</p>
+                  <div class="font-extrabold text-slate-900 text-sm">Supabase Cloud PaxFlow</div>
+                  <div class="text-xs text-slate-600 space-y-1.5 leading-relaxed">
+                    <p>• <strong>Como funciona</strong>: As rotinas serverless (Edge Functions) que conectam a Claudia rodam na capacidade que o PaxFlow já possui contratada.</p>
+                    <p>• <strong>Vantagem</strong>: Zero necessidade de contratar novos servidores dedicados, instâncias AWS ou bancos externos.</p>
+                  </div>
                 </div>
                 <div class="pt-3 border-t border-slate-100 flex items-baseline justify-between">
-                  <span class="text-[11px] text-slate-400 font-medium">Custo Adicional:</span>
+                  <span class="text-[11px] text-slate-400 font-bold">Custo Adicional:</span>
                   <span class="text-base font-black text-emerald-600">R$ 0,00</span>
                 </div>
               </div>
 
               <!-- Card 4: Claudia Operação & IA (DESTAQUE) -->
-              <div class="bg-white border-2 border-indigo-500/70 p-5 rounded-2xl shadow-md shadow-indigo-600/10 space-y-3 flex flex-col justify-between bg-gradient-to-b from-white to-indigo-50/30">
-                <div>
+              <div class="bg-white border-2 border-indigo-500/80 p-5 rounded-2xl shadow-md shadow-indigo-600/10 space-y-4 flex flex-col justify-between bg-gradient-to-b from-white to-indigo-50/40">
+                <div class="space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-black uppercase tracking-wider text-indigo-700">Operação da IA</span>
                     <span class="px-2 py-0.5 rounded text-[10px] font-black bg-indigo-100 text-indigo-800">Sob Medida</span>
                   </div>
-                  <div class="font-extrabold text-slate-900 text-sm mt-2">Claudia: IA & Sustentação</div>
-                  <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                    <strong>R$ 2,40 por lead qualificado entregue</strong>. Inclui tokens de áudio/texto, calibração contínua e suporte técnico.
-                  </p>
+                  <div class="font-extrabold text-slate-900 text-sm">Claudia: IA, Curadoria & Sustentação</div>
+                  <div class="text-xs text-slate-600 space-y-1.5 leading-relaxed">
+                    <p>• <strong>O que contempla o valor de R$ 2,40</strong>:</p>
+                    <p class="pl-2 border-l-2 border-indigo-200">1. Consumo de tokens dos modelos de LLM (interpretação de textos e transcrição de áudios).</p>
+                    <p class="pl-2 border-l-2 border-indigo-200">2. Calibração contínua dos prompts e tom de voz conforme novas campanhas.</p>
+                    <p class="pl-2 border-l-2 border-indigo-200">3. Monitoramento de webhooks e suporte técnico contra quedas de conexão.</p>
+                  </div>
                 </div>
                 <div class="pt-3 border-t border-indigo-100 flex items-baseline justify-between">
                   <span class="text-[11px] text-slate-500 font-bold">Por Lead Entregue:</span>
@@ -356,18 +389,21 @@ export class ClaudiaPresentationPage {
 
             <!-- Resumo Financeiro Consolidado em Destaque -->
             <div class="bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-              <div class="space-y-1 max-w-xl">
+              <div class="space-y-1.5 max-w-xl">
                 <span class="text-[11px] font-black uppercase tracking-wider text-indigo-600">Simulação de Volume da Agência</span>
                 <h3 class="text-lg sm:text-xl font-bold text-slate-900">Estimativa para 50 a 100 Leads Qualificados no Mês</h3>
-                <p class="text-xs text-slate-500 leading-relaxed">
-                  Cobrança atrelada exclusivamente ao resultado entregue. Se o robô qualificar 50 viajantes, a agência investe R$ 120,00. Se qualificar 100, investe R$ 240,00.
+                <p class="text-xs text-slate-600 leading-relaxed">
+                  A cobrança é <strong>atrelada exclusivamente ao resultado entregue</strong>. A agência não paga mensalidade fixa pelo robô parado. Se em um mês houver 50 viajantes qualificados com nome, destino e datas, o investimento é de R$ 120,00. Se forem 100, é R$ 240,00.
+                </p>
+                <p class="text-[11px] text-slate-500">
+                  <em>*Contatos de curiosos que sumiram ou que não informaram datas/passageiros não são cobrados como lead qualificado.</em>
                 </p>
               </div>
 
-              <div class="bg-slate-50 border border-slate-200 p-4 sm:p-5 rounded-xl shrink-0 w-full md:w-auto text-left md:text-right">
-                <div class="text-[11px] text-slate-500 font-medium">Investimento Mensal Estimado:</div>
-                <div class="text-2xl sm:text-3xl font-black text-slate-900 text-indigo-600">R$ 120 a R$ 240 <span class="text-xs font-semibold text-slate-400">/mês</span></div>
-                <div class="text-[10px] text-slate-400 mt-0.5">Vs. Plataformas de bot: R$ 400 a R$ 800 fixos</div>
+              <div class="bg-slate-50 border border-slate-200 p-5 rounded-2xl shrink-0 w-full md:w-auto text-left md:text-right">
+                <div class="text-xs text-slate-500 font-medium">Investimento Mensal Estimado:</div>
+                <div class="text-2xl sm:text-3xl font-black text-slate-900 text-indigo-600 mt-0.5">R$ 120 a R$ 240 <span class="text-xs font-semibold text-slate-400">/mês</span></div>
+                <div class="text-[11px] text-slate-400 mt-1">Vs. Plataformas externas: R$ 400 a R$ 800 fixos</div>
               </div>
             </div>
 
@@ -375,9 +411,9 @@ export class ClaudiaPresentationPage {
             <div class="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-5 sm:p-7 text-xs sm:text-sm text-slate-700 flex items-start gap-4 shadow-xs">
               <span class="text-3xl shrink-0">💡</span>
               <div class="space-y-1.5">
-                <div class="font-black text-slate-900 text-sm sm:text-base">O Argumento Matador de Retorno sobre Investimento (ROI)</div>
+                <div class="font-black text-slate-900 text-sm sm:text-base">O Argumento de Retorno sobre Investimento (ROI)</div>
                 <p class="text-slate-600 leading-relaxed">
-                  No tráfego pago (Google e Meta Ads), uma agência investe entre <strong>R$ 20 e R$ 50 para gerar um clique</strong> que frequentemente é um curioso sem intenção real. Ter a Claudia atendendo instantaneamente dia e noite, filtrando curiosos e entregando um lead <strong>com nome, destino, período, passageiros e cadastro no PaxFlow por R$ 2,40</strong> significa que <strong>uma única venda de pacote fechada no mês</strong> (comissão de R$ 800 a R$ 1.500) paga a operação da Claudia pelo ano inteiro.
+                  No tráfego pago (Google e Meta Ads), uma agência investe entre <strong>R$ 20 e R$ 50 para gerar um único clique</strong> que frequentemente é um curioso descompromissado. Ter a Claudia atendendo instantaneamente dia e noite, filtrando curiosos e entregando um lead <strong>com nome, destino, período, passageiros e cadastro no PaxFlow por R$ 2,40</strong> significa que <strong>uma única venda de pacote fechada no mês</strong> (comissão de R$ 800 a R$ 1.500) paga a operação da Claudia pelo ano inteiro.
                 </p>
               </div>
             </div>
