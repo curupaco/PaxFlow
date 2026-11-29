@@ -35,17 +35,8 @@ export class ClaudiaPresentationPage {
                   <span class="font-black text-lg text-slate-900 tracking-tight">PaxFlow</span>
                   <span class="px-2 py-0.5 text-[10px] font-black uppercase tracking-wider rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/60">Claudia™ AI</span>
                 </div>
-                <p class="text-[11px] text-slate-500 font-medium hidden md:block">Apresentação Estratégica para Diretoria & Sócios</p>
+                <p class="text-[11px] text-slate-500 font-medium">Apresentação Estratégica para Diretoria & Sócios</p>
               </div>
-            </div>
-
-            <!-- Botões de Ação com Layout Limpo e Alinhado -->
-            <div class="flex items-center gap-2 shrink-0">
-              <button id="btn-print-presentation" class="px-3.5 sm:px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
-                <span class="hidden sm:inline">Imprimir / Salvar PDF</span>
-                <span class="sm:hidden">PDF</span>
-              </button>
             </div>
           </div>
         </header>
@@ -641,10 +632,6 @@ export class ClaudiaPresentationPage {
   }
 
   private setupEventListeners(): void {
-    document.getElementById('btn-print-presentation')?.addEventListener('click', () => {
-      window.print();
-    });
-
     // Zoom do Avatar da Claudia
     const modal = document.getElementById('modal-zoom-avatar');
     const btnOpen = document.getElementById('btn-zoom-avatar');
