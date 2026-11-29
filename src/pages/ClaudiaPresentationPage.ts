@@ -175,7 +175,7 @@ export class ClaudiaPresentationPage {
                     <span>Claudia — Agência de Viagens</span>
                     <span class="text-[10px] text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded font-black">Online</span>
                   </div>
-                  <div class="text-[10px] text-slate-500 font-medium">WhatsApp Comercial (via Digisac)</div>
+                  <div class="text-[10px] text-slate-500 font-medium">WhatsApp Comercial Oficial</div>
                 </div>
               </div>
 
@@ -209,8 +209,8 @@ export class ClaudiaPresentationPage {
                 <!-- Claudia Transferindo -->
                 <div class="flex justify-start">
                   <div class="bg-indigo-50 text-indigo-950 p-3.5 rounded-2xl rounded-tl-xs max-w-[85%] border border-indigo-200 shadow-xs space-y-2">
-                    <p>Perfeito, Carlos! Já montei o seu dossiê aqui no nosso sistema com carinho.</p>
-                    <p>O <strong>Rafael Costa</strong> é o nosso consultor especialista em Caribe e está assumindo a conversa agora mesmo no Digisac para te apresentar as melhores opções de resorts e voos!</p>
+                    <p>Perfeito, Carlos! Já montei o seu dossiê aqui com todo o carinho.</p>
+                    <p>O <strong>Rafael Costa</strong> é o nosso consultor especialista em Caribe e está assumindo a nossa conversa agora mesmo para te apresentar as melhores opções de resorts e voos!</p>
                     <div class="text-[9px] text-indigo-600 font-bold text-right mt-1">🚀 Lead Qualificado & Orçamento criado no PaxFlow!</div>
                   </div>
                 </div>
