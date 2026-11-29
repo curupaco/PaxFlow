@@ -231,6 +231,23 @@ class App {
 
     const isSandbox = (window as any).paxflowSandbox === true;
 
+    // Rota pública de apresentação da Claudia (acessível via /claudia, ?claudia ou #claudia)
+    const isClaudiaRoute =
+      path.includes('/claudia') ||
+      window.location.search.includes('claudia') ||
+      window.location.hash.includes('claudia');
+
+    if (isClaudiaRoute) {
+      try {
+        const { ClaudiaPresentationPage } = await import('./pages/ClaudiaPresentationPage');
+        const page = new ClaudiaPresentationPage(this.container);
+        page.init();
+        return;
+      } catch (err: any) {
+        console.error('Erro ao inicializar página da Claudia:', err);
+      }
+    }
+
     const isConhecaRoute =
       !isSandbox && (
         path.includes('/conheca') ||

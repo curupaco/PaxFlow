@@ -1,6 +1,7 @@
-# 📋 Pré-Requisitos e Preparação de Infraestrutura (WhatsApp & Instagram)
+# 📋 Pré-Requisitos e Preparação de Infraestrutura — PaxFlow Claudia™
 
-> **Projeto**: Triagem Autônoma de Leads com IA Soberana (PaxFlow)  
+> **Projeto**: PaxFlow Claudia™ (Assistente Autônoma de Qualificação e Triagem de Viagens)  
+> **Conceito**: *Claudia* (homenagem à arquitetura Cloud + IA Claude) — a concierge virtual de alta performance da agência.  
 > **Objetivo**: Checklist detalhado de contas, acessos, números e credenciais que a agência precisa preparar antes do desenvolvimento técnico.
 
 ---
@@ -25,30 +26,30 @@ Toda a infraestrutura do WhatsApp Cloud API e Instagram Graph API é gerida pelo
 
 ### C. Integração com o Digisac (WhatsApp Existente)
 > [!NOTE]
-> Como o WhatsApp da agência já opera centralizado no **Digisac**, **NÃO é necessário comprar chip novo nem migrar o número**. O PaxFlow atuará como o "Cérebro de Triagem" via Webhook do próprio Digisac, transferindo os tickets qualificados automaticamente para os vendedores lá dentro.
+> Como o WhatsApp da agência já opera centralizado no **Digisac**, **NÃO é necessário comprar chip novo nem migrar o número**. A **Claudia** atuará como o cérebro de recepção e triagem via Webhook do próprio Digisac, transferindo os tickets qualificados automaticamente para os vendedores na fila do Digisac.
 
 - [ ] **Acesso de Administrador ao Digisac**:
   - Acesso ao painel web do Digisac da agência.
 - [ ] **Token de API do Digisac**:
   - Em *Configurações -> API / Desenvolvedores*, gerar ou copiar o Bearer Token de integração da agência.
 - [ ] **Criação dos Departamentos / Fila no Digisac**:
-  - Criar/identificar a fila inicial de entrada: ex: `Triagem / IA`.
+  - Criar/identificar a fila inicial de entrada: ex: `Claudia / Triagem IA`.
   - Criar/identificar o departamento de destino dos vendedores: ex: `Comercial / Vendas`.
 - [ ] **Configuração do Webhook de Mensagens no Digisac**:
-  - Cadastrar o endpoint do PaxFlow (`https://<projeto>.supabase.co/functions/v1/digisac-webhook`) para receber os eventos de novas mensagens recebidas.
+  - Cadastrar o endpoint do PaxFlow (`https://<projeto>.supabase.co/functions/v1/digisac-webhook`) para a Claudia receber as mensagens recebidas em tempo real.
 
 ---
 
 ## 2. Instagram Graph API Direto (Meta for Developers)
-Para comentários públicos em posts e mensagens diretas (DM) no Instagram:
+Para comentários públicos em posts e mensagens diretas (DM) no Instagram onde a Claudia iniciará a conversa:
 
 - [ ] **Instagram Comercial**: Vinculado à Página do Facebook da agência.
 - [ ] **Permissão de Acesso a Mensagens no App**: Ativar em *Configurações -> Mensagens -> Permitir acesso*.
-- [ ] **App no Meta for Developers**: App criado para receber os webhooks do Instagram.
+- [ ] **App no Meta for Developers**: App criado para a Claudia receber os webhooks do Instagram.
 
 ---
 
-## 2. Provedor de Inteligência Artificial (LLM)
+## 3. Provedor de Inteligência Artificial (LLM - Cérebro da Claudia)
 
 Para a IA interpretar a linguagem natural do cliente, extrair as informações e responder com tom humano.
 
@@ -62,40 +63,40 @@ Para a IA interpretar a linguagem natural do cliente, extrair as informações e
 
 ---
 
-## 3. Infraestrutura Supabase (Backend do PaxFlow)
+## 4. Infraestrutura Supabase (Backend do PaxFlow)
 
-Como toda a arquitetura será soberana, o próprio projeto Supabase já existente da agência receberá o tráfego.
+Como toda a arquitetura será soberana, o próprio projeto Supabase já existente da agência hospedará a Claudia.
 
 - [ ] **Acesso ao Painel do Supabase**:
   - Acesso com perfil `Owner` ou `Admin` no projeto do PaxFlow.
 - [ ] **Supabase CLI instalada/configurada**:
-  - Necessária para o deploy das **Edge Functions** (mecanismo que recebe os webhooks da Meta).
+  - Necessária para o deploy das **Edge Functions** (onde a Claudia processa as mensagens).
 - [ ] **Variáveis de Ambiente / Secrets a Registrar no Supabase**:
-  - `META_WA_TOKEN`: Token de acesso permanente do WhatsApp Cloud API.
-  - `META_WA_PHONE_ID`: Identificador do número de telefone no painel da Meta.
+  - `DIGISAC_TOKEN`: Token de autorização Bearer da API do Digisac.
+  - `DIGISAC_DEPARTMENT_VENDAS_ID`: ID da fila comercial para transferência.
+  - `META_INSTAGRAM_TOKEN`: Token permanente do Instagram Graph API.
   - `META_VERIFY_TOKEN`: Palavra-chave secreta definida por nós para validação do webhook.
-  - `AI_API_KEY`: Chave da API da LLM (Gemini ou Claude).
+  - `AI_API_KEY`: Chave da API da LLM (Google Gemini ou Anthropic Claude).
 
 ---
 
-## 4. Definições de Negócio da Agência (Regras do Atendimento)
+## 5. Definições de Negócio & Personalidade da Claudia
 
-Antes de programar, o time da agência deve responder a 4 perguntas práticas:
+Antes de programar o prompt da Claudia, o time da agência deve definir os parâmetros de voz:
 
-1. **Tom de Voz da Agência**: Como a agência fala? (Mais descontraída com emojis ✈️🌴 ou mais formal/corporativa?).
-2. **Critérios Mínimos de Qualificação**: Quais perguntas o robô é obrigado a colher antes de chamar o consultor?
-   - Exemplo padrão sugerido:
-     1. Nome completo.
-     2. Destino ou tipo de viagem desejada.
+1. **Tom de Voz da Claudia**:
+   - Padrão recomendado: Simpática, atenciosa, elegante e prestativa (*"Olá! Sou a Claudia, assessora de viagens aqui da [Agência]! ✈️"*).
+2. **Critérios Mínimos de Qualificação**:
+   - Dados obrigatórios para a Claudia colher:
+     1. Nome completo do viajante.
+     2. Destino(s) desejado(s).
      3. Data prevista ou mês/ano estimado.
-     4. Quantidade de passageiros (adultos e crianças).
-3. **Distribuição dos Leads Qualificados**:
-   - Para onde vai o orçamento gerado?
-   - Opção A: Todos entram em uma coluna comum do Kanban para qualquer consultor puxar.
-   - Opção B: Roleta automática (distribui 1 para cada consultor ativo).
-   - Opção C: Direcionamento por especialidade (ex: Europa vai para Consultor X, Nordeste para Consultor Y).
-4. **Horário de Atendimento e Transição**:
-   - Fora do horário comercial, a IA qualifica o lead e avisa que o consultor entrará em contato logo no primeiro horário da manhã?
+     4. Quantidade de passageiros (adultos e crianças com idades).
+3. **Distribuição dos Leads no PaxFlow e Digisac**:
+   - Roleta balanceada (Round-Robin) entre vendedores escalados vs Mesa única de vendas.
+   - Fidelização com consultor histórico (clientes antigos vão sempre para o vendedor original com a tag `VIP / Recorrente`).
+4. **Horário de Atendimento Noturno**:
+   - A Claudia acolhe e qualifica 24/7, avisando no encerramento que o especialista humano assumirá logo no primeiro horário do próximo dia útil.
 
 ---
 
@@ -103,9 +104,8 @@ Antes de programar, o time da agência deve responder a 4 perguntas práticas:
 
 | Item | Responsável | Status |
 | :--- | :--- | :--- |
-| Gerenciador de Negócios Meta com CNPJ verificado | Agência | ⏳ Pendente |
+| Token de API e Fila configurados no Digisac | Agência | ⏳ Pendente |
 | Instagram comercial vinculado à Página do Facebook | Agência | ⏳ Pendente |
-| Número de telefone apto a receber SMS/Ligação para a API | Agência | ⏳ Pendente |
 | Chave de API de Inteligência Artificial (Google Gemini) | Agência / TI | ⏳ Pendente |
-| Definição das perguntas obrigatórias de triagem | Agência / Vendas | ⏳ Pendente |
+| Definição das regras de distribuição de vendas | Agência / Vendas | ⏳ Pendente |
 

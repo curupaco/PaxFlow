@@ -1,7 +1,8 @@
-# 🚀 Plano Diretor de Implementação: Triagem Autônoma Soberana (Digisac + Instagram)
+# 🚀 Plano Diretor de Implementação: PaxFlow Claudia™ (Digisac + Instagram)
 
-> **Módulo**: PaxFlow LeadBot™ — Atendimento, Qualificação Autônoma e Conversão em Orçamentos  
-> **Filosofia**: Zero vazamento de dados, integração nativa com o Digisac existente e transparência total com o vendedor.
+> **Módulo**: PaxFlow Claudia™ — A Concierge Virtual Autônoma da Agência  
+> **Conceito**: *Claudia* (arquitetura Cloud + IA Claude) — atendimento acolhedor, qualificação de alto nível e handoff transparente para o vendedor.  
+> **Filosofia**: Zero vazamento de dados, integração nativa com o Digisac existente e transparência total com a equipe comercial.
 
 ---
 
@@ -76,8 +77,8 @@ No momento em que `dados_faltantes` estiver vazio (ou seja, ficha mínima comple
 1. **Upsert em `public.clientes`**: Localiza pelo telefone/email. Se novo, cria a ficha; se existente, atualiza o histórico de interesse.
 2. **Insert em `public.orcamentos`**:
    - Cria o card no funil Kanban com status `'novo'` e canal `origem = 'whatsapp'` ou `'instagram'`.
-   - Gera um **Resumo Executivo** nas notas para o vendedor (ex: *"Lead qualificado: Casal com 1 filho de 7 anos querendo Cancun em Julho. Flexíveis com datas."*).
-3. **Pausa Defensiva do Bot**: O registro em `atendimentos_bot` muda para `status = 'humano_assumiu'`, impedindo qualquer resposta automática futura.
+   - Gera um **Resumo Executivo** nas notas para o vendedor (ex: *"Lead qualificado pela Claudia: Casal com 1 filho de 7 anos querendo Cancun em Julho. Flexíveis com datas."*).
+3. **Pausa Defensiva da Claudia**: O registro em `claudia_atendimentos` muda para `status = 'humano_assumiu'`, impedindo qualquer resposta automática futura.
 4. **Alerta Instantâneo ao Vendedor**: Dispara notificação com som e badge no topo do PaxFlow com atalho de 1-clique para o consultor assumir a conversa no WhatsApp/Direct.
 
 ---
@@ -86,9 +87,9 @@ No momento em que `dados_faltantes` estiver vazio (ou seja, ficha mínima comple
 
 Para controlar o estado das conversas sem misturar rascunhos com dados oficiais, criamos apenas **uma tabela relacional dedicada**:
 
-### Tabela: `public.atendimentos_bot`
+### Tabela: `public.claudia_atendimentos`
 ```sql
-CREATE TABLE IF NOT EXISTS public.atendimentos_bot (
+CREATE TABLE IF NOT EXISTS public.claudia_atendimentos (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     canal TEXT NOT NULL CHECK (canal IN ('whatsapp', 'instagram')),
     identificador_cliente TEXT NOT NULL, -- Número E.164 no WhatsApp ou IGSID no Instagram
@@ -102,45 +103,59 @@ CREATE TABLE IF NOT EXISTS public.atendimentos_bot (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_atendimentos_bot_identificador ON public.atendimentos_bot(identificador_cliente);
-CREATE INDEX IF NOT EXISTS idx_atendimentos_bot_status ON public.atendimentos_bot(status);
+CREATE INDEX IF NOT EXISTS idx_claudia_atendimentos_identificador ON public.claudia_atendimentos(identificador_cliente);
+CREATE INDEX IF NOT EXISTS idx_claudia_atendimentos_status ON public.claudia_atendimentos(status);
 ```
-
----
 
 ---
 
 ## 4. Matriz de Decisões de Negócio & Painel de Configurações
 
-Para garantir autonomia total à gestão da agência, o módulo integrará uma aba dedicada em **Configurações -> Triagem & LeadBot**:
+Para garantir autonomia total à gestão da agência, o módulo integrará uma aba dedicada em **Configurações -> Claudia (Triagem IA)**:
 
-### A. Reconhecimento de Clientes Existentes
-- **Regra de Ouro**: Se o telefone já estiver cadastrado em `public.clientes`:
-  - **Com Viagem Ativa / Em Andamento**: O robô **NUNCA** responde. Transfere imediatamente para o consultor responsável pelo cliente/viagem sem atrito.
-  - **Cliente Histórico (Sem viagem ativa)**: A IA reconhece o passageiro pelo primeiro nome (*"Olá, Juliana! Que bom ter você de volta! ✈️ Está planejando uma nova viagem?"*) e faz a triagem do novo destino com agilidade.
+### A. Escopo Exclusivo de Atuação: Novas Vendas (Zero Interferência no Pós-Venda)
+- O robô atua **estritamente na prospecção e qualificação de novas oportunidades de venda**.
+- Se a mensagem do cliente indicar qualquer demanda de pós-venda (ex: check-in, alteração de voo emitido, envio de voucher, bagagem, cancelamento, reembolso ou emergência), a IA **interrompe a triagem na hora**:
+  - Mensagem da IA: *"Entendi perfeitamente! Como se trata de uma viagem já confirmada, vou te transferir direto para a nossa equipe de suporte e operações para cuidar disso para você com prioridade!"*
+  - O ticket é movido no Digisac diretamente para a fila de **Suporte / Pós-Venda**, preservando a integridade operacional.
 
-### B. Distribuição de Leads Qualificados (Configurável na Gestão)
+### B. Reconhecimento de Clientes Existentes & Fidelização com Consultor Histórico
+- Se o telefone já estiver cadastrado em `public.clientes`:
+  - **Com Viagem Ativa / Em Andamento**: O robô **NUNCA** responde. Transfere imediatamente para o consultor responsável pela viagem sem atrito.
+  - **Cliente Histórico (Sem viagem ativa cotando novo destino)**: A IA reconhece o passageiro pelo primeiro nome (*"Olá, Juliana! Que bom ter você de volta! ✈️ Está planejando uma nova viagem?"*), faz a triagem do novo destino e transfere o ticket no Digisac com a tag **`VIP / Recorrente` diretamente para o mesmo consultor que a atendeu da última vez** no PaxFlow, mantendo o vínculo de confiança.
+
+### C. Gestão de Múltiplos Destinos na Mesma Conversa
+- Quando o cliente expressar interesse em mais de um destino alternativo (ex: *"Quero ver quanto sai Cancun ou se vale mais a pena ir para o Nordeste"*):
+  - A IA extrai e cadastra **orçamentos separados no PaxFlow** (um card para *Cancun* e outro card para *Nordeste*), vinculados ao mesmo cliente.
+  - O vendedor visualiza ambos no funil de forma clara, podendo montar as cotações comparativas sem misturar tarifas e fornecedores no mesmo orçamento.
+
+### D. Postura Comercial sobre Orçamento / Budget do Cliente
+- **Regra de Ouro**: A IA **NUNCA pergunta sobre valor máximo, teto de gastos ou budget** do cliente durante a triagem.
+  - Justificativa comercial: Perguntar preço antes de encantar o cliente gera desconforto, afasta o lead e faz o passageiro chutar um valor para baixo.
+  - A qualificação foca estritamente em **Destino, Período, Quantidade de Pessoas e Preferências de Hospedagem/Voo**. A sondagem de bolso e negociação financeira é feita exclusivamente pelo vendedor humano na apresentação das opções.
+
+### E. Distribuição de Leads Qualificados (Configurável na Gestão)
 A gestão poderá selecionar no painel de configurações a estratégia desejada:
 1. **Roleta Balanceada (Round-Robin)**: Distribui equitativamente entre os consultores que estão marcados como ativos hoje na tabela de `escala`.
 2. **Mesa Única (Fila Aberta)**: O orçamento cai na coluna "Novo" com tag `LeadBot` para qualquer vendedor puxar.
 3. **Especialistas por Destino**: Regras por país/região (ex: Europa -> Consultor A; Nacional -> Consultor B).
 4. **Fila do Gestor**: Encaminha para aprovação e triagem manual da gerência.
 
-### C. Tratamento de Abandono de Triagem (Configurável na Gestão)
+### F. Tratamento de Abandono de Triagem (Configurável na Gestão)
 Caso o cliente pare de responder no meio das perguntas (ex: informou destino mas sumiu):
 - **Opção A (Padrão Silencioso)**: Envia 1 lembrete gentil após 2 horas (*"Ficou alguma dúvida sobre sua viagem?"*). Se não responder em 24h, arquiva em `atendimentos_bot` sem poluir o Kanban.
 - **Opção B (Lead Incompleto no Kanban)**: Cria o cartão em `orcamentos` com a tag `⚠️ Incompleto / Resgate` para o vendedor tentar contato ativo.
 
-### D. Áudios no WhatsApp (Multimodal Nativo)
+### G. Áudios no WhatsApp (Multimodal Nativo)
 - O WhatsApp Cloud API entrega o arquivo de áudio (`.ogg`/`.opus`).
 - A Edge Function envia o binário diretamente para a API Multimodal do Gemini 1.5 Flash.
 - A IA escuta, transcreve e extrai os dados sem o cliente perceber a diferença, respondendo amigavelmente em texto.
 
-### E. Comentários em Posts do Instagram (Engajamento + Privado)
+### H. Comentários em Posts do Instagram (Engajamento + Privado)
 - **Resposta Pública no Post**: A IA posta um comentário na publicação (ex: *"Acabamos de te mandar todas as informações no Direct! ✈️✨"*), aumentando o alcance orgânico do post.
 - **Abertura Imediata de DM**: Inicia a conversa privada com o cliente no Direct para colher os dados e o WhatsApp dele.
 
-### F. Atendimento Noturno e Fora do Horário Comercial
+### I. Atendimento Noturno e Fora do Horário Comercial
 - A IA funciona 24 horas por dia, 7 dias por semana.
 - Se o atendimento ocorrer fora da escala de trabalho, a IA acolhe o cliente normalmente, extrai todas as informações e finaliza:
   > *"Perfeito! Registrei todos os detalhes da sua viagem. Como nosso time comercial já encerrou o expediente hoje, nosso consultor especialista vai entrar em contato com você logo às 08h30 de amanhã com as melhores opções! Tenha uma ótima noite!"*
@@ -185,49 +200,58 @@ Ao qualificar o lead, a IA analisa as entrelinhas da conversa e grava no orçame
   - Se for destino com exigência de **CIVP (Febre Amarela)** ou **Mercosul** (RG com menos de 10 anos, alertando que CNH não é aceita): A IA já antecipa o requisito na triagem.
 - Previne que o consultor perca tempo cotando itinerários complexos para destinos onde o cliente não tem a documentação obrigatória em dia.
 
+### G. Painel Executivo & Métricas da Claudia em Relatórios (Dashboard dos Donos)
+Para garantir visibilidade cristalina sobre o retorno do investimento da Claudia, o menu **Relatórios -> Inteligência Comercial** ganha uma seção dedicada:
+- **Volume Total de Contatos Recebidos**: Total de pessoas que conversaram com a Claudia no WhatsApp/Instagram.
+- **Taxa de Conversão da Triagem (% Qualificados)**: Quantos leads frios/curiosos a Claudia transformou em orçamentos reais com dados completos.
+- **Filtro de Curiosos Descartados**: Total de conversas abandonadas ou sem interesse real que a Claudia filtrou, poupando tempo da equipe comercial.
+- **Tempo Médio de Primeiro Toque Humano (SLA)**: Minutos decorridos entre a conclusão da triagem pela Claudia e a primeira resposta do vendedor no Digisac.
+- **Receita Faturada Originada pela Claudia**: Total em R$ de vendas e comissões fechadas a partir de orçamentos gerados pela Claudia.
+
 ---
 
 ## 6. As 4 Fases do Plano de Execução
 
-### Fase 1: Fundação & Homologação na Meta (Semana 1)
-- [ ] Cadastro do aplicativo da agência no portal *Meta for Developers* (Tipo: Business).
-- [ ] Ativação do produto **WhatsApp** e associação do número de telefone.
-- [ ] Configuração do Webhook da Meta apontando para a URL temporária ou de homologação.
-- [ ] Teste de envio e recebimento de "Hello World" via cURL e Postman.
+### Fase 1: Fundação & Homologação (Digisac + Meta Instagram) (Semana 1)
+- [ ] Configuração do Webhook do Digisac apontando para a Edge Function da Claudia.
+- [ ] Cadastro do app no portal *Meta for Developers* (Tipo: Business) para o Instagram Graph API.
+- [ ] Teste de envio e recebimento de "Hello World" pela Claudia via API do Digisac e Instagram.
 
-### Fase 2: O Cérebro da Triagem (Supabase Edge Function + IA) (Semana 2)
-- [ ] Desenvolvimento da Edge Function `meta-webhook`:
-  - Validação do token de verificação da Meta (`hub.verify_token`).
-  - Tratamento de mensagens de texto recebidas.
-- [ ] Engenharia de Prompt (System Prompt da Agência):
-  - Definição do comportamento do bot: gentil, objetivo, focado em turismo, sem inventar preços fictícios nem prometer reservas.
-  - Formato estrito de saída em JSON para a função saber quando o lead cruzou a linha de "Qualificado".
-- [ ] Trava de Contexto: Manter apenas as últimas 6 mensagens no histórico para economizar tokens e evitar confusão de memória.
+### Fase 2: O Cérebro da Claudia (Supabase Edge Function + IA) (Semana 2)
+- [ ] Desenvolvimento da Edge Function `claudia-webhook`:
+  - Validação de tokens e roteamento por canal (WhatsApp via Digisac / Instagram via Meta).
+  - Tratamento de mensagens de texto e áudios com Gemini Flash Multimodal.
+- [ ] Engenharia de Prompt (Personalidade Oficial da Claudia):
+  - Definição da voz da Claudia: gentil, acolhedora, focada em viagens, sem inventar preços nem prometer reservas.
+  - Extração estrita em JSON com checklist de qualificação completa.
+- [ ] Trava de Contexto: Manter as últimas 6 mensagens em `claudia_atendimentos` para economizar tokens.
 
-### Fase 3: Conexão Nativa com o PaxFlow (Handoff) (Semana 3)
+### Fase 3: Conexão Nativa com o PaxFlow & Digisac (Handoff) (Semana 3)
 - [ ] Rotina de conversão automática no banco:
-  - Verificar se o telefone já existe na tabela `clientes` (evita duplicar passageiros já conhecidos).
-  - Criar o cartão no Kanban de `orcamentos` com rótulo "Lead IA", notas resumidas da viagem e canal de origem (`origem = 'whatsapp'`).
-  - Aplicar a roleta de consultores ou vincular ao plantonista do dia da tabela de `escala`.
+  - Upsert em `public.clientes` e criação dos cards em `public.orcamentos` (com múltiplos cards se houver múltiplos destinos).
+  - Identificação de cliente recorrente e vínculo com consultor histórico (`VIP / Recorrente`).
+  - Geração do Cheat Sheet com perfil de compra e pre-criação de rascunho no PaxFlow Studio™.
+- [ ] Transferência de Ticket no Digisac:
+  - Chamada na API do Digisac movendo o atendimento da fila da Claudia para a fila `Comercial / Vendas`.
 - [ ] Trava de Interrupção Humana:
-  - Botão no card do orçamento ou na tabela de viagens: **"Assumir Atendimento"** (desativa a IA permanentemente para aquela conversa).
+  - Botão no card do orçamento ou na tabela de viagens: **"Assumir Atendimento"** (desativa a Claudia permanentemente para aquela conversa).
 
 ### Fase 4: Piloto Controlado & Ajustes Finos (Semana 4)
-- [ ] Testes internos com números dos próprios donos e colaboradores simulando clientes confusos, clientes diretos e mensagens de áudio (transcrição se necessário).
+- [ ] Testes internos com números dos próprios donos e colaboradores simulando passageiros com dúvidas, áudios e múltiplos destinos.
 - [ ] Lançamento em horário comercial com supervisão em tempo real.
-- [ ] Validação do feedback dos consultores comerciais e ajuste no tom de voz.
+- [ ] Validação do feedback dos consultores comerciais e ajuste no tom de voz da Claudia.
 
 ---
 
 ## 7. Governança e Regras de Segurança Operacional
 
-1. **Sem Alucinação de Preços**: A IA é terminantemente instruída a **NUNCA inventar valores de passagens aéreas ou pacotes**, pois os preços mudam por minuto no turismo. A resposta padrão para valores é:
+1. **Sem Alucinação de Preços**: A Claudia é terminantemente instruída a **NUNCA inventar valores de passagens aéreas ou pacotes**, pois os preços mudam por minuto no turismo. A resposta padrão para valores é:
    > *"Nossos valores mudam conforme a disponibilidade e data exata! Estou coletando seus detalhes justamente para o nosso consultor te passar a cotação oficial sem surpresas."*
-2. **Fail-Safe para Humano a Qualquer Momento**: Se o cliente digitar frases como *"falar com atendente"*, *"quero falar com alguém"* ou *"humano"*, a IA reconhece imediatamente e transfere na hora sem insistir em perguntas.
-3. **Privacidade Absoluta (LGPD)**: Nenhuma mensagem é compartilhada com ferramentas de terceiros; tudo repousa no banco de dados isolado da própria agência no Supabase.
+2. **Fail-Safe para Humano a Qualquer Momento**: Se o cliente digitar frases como *"falar com atendente"*, *"quero falar com alguém"* ou *"humano"*, a Claudia reconhece imediatamente e transfere na hora no Digisac sem insistir em perguntas.
+3. **Privacidade Absoluta (LGPD)**: Nenhuma mensagem é compartilhada com ferramentas de marketing externas; todo o histórico repousa na tabela `claudia_atendimentos` no banco de dados isolado da própria agência no Supabase.
 
 ---
 
 ## 8. Próximos Passos
-Este documento serve como a bíblia de referência do projeto. Assim que a agência validar os itens do artefato `01_pre_requisitos_automacao_meta.md`, podemos iniciar os primeiros scripts de migração de banco e a Edge Function piloto.
+Este documento serve como a bíblia de referência do projeto. Assim que a agência validar os itens do artefato `01_pre_requisitos_automacao_meta.md`, podemos iniciar os primeiros scripts de migração de banco e a Edge Function piloto da Claudia.
 
