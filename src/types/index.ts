@@ -1236,5 +1236,108 @@ export interface FinCalendarioMensalResumo {
   diasComVencimento: number;
 }
 
+// ============================================================================
+// PAXFLOW CLAUDIA™ — TRIAGEM AUTÔNOMA, GOVERNANÇA & SIMULADOR (FASE 1)
+// ============================================================================
+
+export type ClaudiaModoOperacao = 'desligada' | 'homologacao_whitelist' | 'producao';
+export type ClaudiaTomDeVoz = 'acolhedor' | 'consultivo_executivo' | 'concierge_luxury';
+export type ClaudiaNivelEmojis = 'nenhum' | 'moderado' | 'expressivo';
+export type ClaudiaRegimeHorario = '24x7' | 'apenas_fora_expediente';
+export type ClaudiaRegraDistribuicao = 'roleta_escala' | 'mesa_unica' | 'especialista_destino' | 'fila_gestor';
+export type ClaudiaRegraAbandono = 'silencioso' | 'criar_lead_incompleto';
+export type ClaudiaStatusAtendimento =
+  | 'em_triagem'
+  | 'qualificado'
+  | 'humano_assumiu'
+  | 'transferido_pos_venda'
+  | 'limite_turnos_atingido'
+  | 'arquivado';
+
+export interface ClaudiaConfig {
+  id?: string;
+  modo_operacao: ClaudiaModoOperacao;
+  canal_whatsapp_ativo: boolean;
+  canal_instagram_dm_ativo: boolean;
+  canal_instagram_comentarios_ativo: boolean;
+  transcricao_audio_ativa: boolean;
+  regime_horario: ClaudiaRegimeHorario;
+  horario_expediente_inicio: string;
+  horario_expediente_fim: string;
+
+  whitelist_telefones: string[];
+  whitelist_instagram: string[];
+
+  nome_assistente: string;
+  tom_de_voz: ClaudiaTomDeVoz;
+  nivel_emojis: ClaudiaNivelEmojis;
+  msg_boas_vindas: string;
+  msg_handoff_comercial: string;
+  msg_handoff_pos_venda: string;
+  msg_fora_expediente: string;
+  instrucoes_extras_prompt?: string;
+
+  max_turnos_triagem: number;
+  janela_contexto_mensagens: number;
+  limite_diario_atendimentos: number;
+  tempo_lembrete_abandono_min: number;
+  tempo_arquivar_abandono_horas: number;
+  tempo_followup_proposta_horas: number;
+
+  guardrail_proibir_perguntar_budget: boolean;
+  guardrail_proibir_estimar_precos: boolean;
+  guardrail_bloquear_viagem_ativa: boolean;
+  guardrail_detectar_pos_venda: boolean;
+  guardrail_desmembrar_multiplos_destinos: boolean;
+  guardrail_checagem_documental_risk_score: boolean;
+  palavras_gatilho_humano: string[];
+  produtos_nao_operados: string[];
+
+  regra_distribuicao: ClaudiaRegraDistribuicao;
+  regra_abandono: ClaudiaRegraAbandono;
+  digisac_departamento_triagem_id?: string;
+  digisac_departamento_vendas_id?: string;
+  digisac_departamento_pos_venda_id?: string;
+
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export interface ClaudiaDadosColetados {
+  nome?: string;
+  telefone?: string;
+  destino?: string;
+  destinos_multiplos?: string[];
+  periodo_estimado?: string;
+  quantidade_adultos?: number;
+  quantidade_criancas?: number;
+  idade_criancas?: number[];
+  tem_flexibilidade?: boolean;
+  intencao_detectada?: 'nova_venda' | 'pos_venda' | 'produto_nao_operado' | 'humano';
+  gatilho_humano_acionado?: boolean;
+  dados_faltantes: string[];
+  cheat_sheet?: {
+    ocasiao?: string;
+    perfil_compra?: string;
+    alerta_documental?: string;
+  };
+}
+
+export interface ClaudiaMensagemItem {
+  autor: 'cliente' | 'claudia' | 'sistema';
+  texto: string;
+  timestamp: string;
+  guardrail?: string;
+}
+
+export interface ClaudiaSimulacaoEstado {
+  turnos_ia_count: number;
+  status: ClaudiaStatusAtendimento;
+  dados_coletados: ClaudiaDadosColetados;
+  historico_mensagens: ClaudiaMensagemItem[];
+  ultimo_guardrail_acionado?: string;
+  motivo_transbordo?: string;
+}
+
 
 

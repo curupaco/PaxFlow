@@ -7,6 +7,7 @@ import { showCustomAlert } from '../services/dialog';
 import { parseCSV, batchInsertOrcamentos, formatBrDateToYmd, parseBrFloat } from '../services/csvImporter';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { podeAcessarFinanceiro } from '../utils/permissaoFinanceiro';
+import { ClaudiaConfigTabView } from '../components/configuracoes/ClaudiaConfigTabView';
 
 
 declare const process: any;
@@ -110,7 +111,11 @@ export class ConfiguracoesPage {
   private perfil: PerfilConsultor | null = null;
   private settings: GlobalSettings | null = null;
   private consultores: PerfilConsultor[] = [];
-  private activeTab: 'branding' | 'automacoes' | 'integracoes' | 'consultores' | 'importacoes' = 'branding';
+  private activeTab: 'branding' | 'automacoes' | 'claudia' | 'integracoes' | 'consultores' | 'importacoes' = 'branding';
+  private claudiaTabView: ClaudiaConfigTabView = new ClaudiaConfigTabView(() => {
+    this.render();
+    this.setupEventListeners();
+  });
 
   // Propriedades do estado de importação de CSV
   private parsedHeaders: string[] = [];
@@ -150,9 +155,10 @@ export class ConfiguracoesPage {
         return;
       }
 
-      // 3. Buscar configurações globais e consultores
+      // 3. Buscar configurações globais, consultores e governança da Claudia
       await this.loadSettings();
       await this.loadConsultores();
+      await this.claudiaTabView.carregar(this.user.id);
 
       // 4. Renderizar interface
       this.render();
@@ -382,7 +388,7 @@ export class ConfiguracoesPage {
   /**
    * Altera a aba ativa e re-renderiza o componente
    */
-  private switchTab(tab: 'branding' | 'automacoes' | 'integracoes' | 'consultores' | 'importacoes'): void {
+  private switchTab(tab: 'branding' | 'automacoes' | 'claudia' | 'integracoes' | 'consultores' | 'importacoes'): void {
     this.activeTab = tab;
     this.render();
     this.setupEventListeners();
@@ -395,6 +401,7 @@ export class ConfiguracoesPage {
     // Configura os botões da barra lateral Master-Detail
     document.getElementById('tab-branding-btn')?.addEventListener('click', () => this.switchTab('branding'));
     document.getElementById('tab-automacoes-btn')?.addEventListener('click', () => this.switchTab('automacoes'));
+    document.getElementById('tab-claudia-btn')?.addEventListener('click', () => this.switchTab('claudia'));
     document.getElementById('tab-integracoes-btn')?.addEventListener('click', () => this.switchTab('integracoes'));
     document.getElementById('tab-consultores-btn')?.addEventListener('click', () => this.switchTab('consultores'));
     document.getElementById('tab-importacoes-btn')?.addEventListener('click', () => this.switchTab('importacoes'));
@@ -403,6 +410,8 @@ export class ConfiguracoesPage {
       this.setupBrandingEvents();
     } else if (this.activeTab === 'automacoes') {
       this.setupAutomacoesEvents();
+    } else if (this.activeTab === 'claudia') {
+      this.claudiaTabView.setupEvents();
     } else if (this.activeTab === 'integracoes') {
       this.setupIntegracoesEvents();
     } else if (this.activeTab === 'consultores') {
@@ -1677,10 +1686,10 @@ export class ConfiguracoesPage {
           <aside class="w-full md:w-64 lg:w-72 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 shadow-sm shrink-0">
             <div class="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">Categorias de Configuração</div>
             <nav class="space-y-1.5 mt-1">
-              ${['branding', 'automacoes', 'integracoes', 'consultores', 'importacoes'].map(tab => {
-                const labels = { branding: 'Identidade & Marca', automacoes: 'SLAs & Prazos', integracoes: 'Integrações', consultores: 'Equipe & Permissões', importacoes: 'Importações & CSV' };
-                const sub = { branding: 'Logo, cor e senhas', automacoes: 'Vistos, churn e risco', integracoes: 'DigiSac e Storage', consultores: 'Cargos e acesso', importacoes: 'Carga em lote de dados' };
-                const icons = { branding: '🎨', automacoes: '⏰', integracoes: '🔌', consultores: '👥', importacoes: '🛠️' };
+              ${['branding', 'automacoes', 'claudia', 'integracoes', 'consultores', 'importacoes'].map(tab => {
+                const labels = { branding: 'Identidade & Marca', automacoes: 'SLAs & Prazos', claudia: 'Claudia (Triagem IA)', integracoes: 'Integrações', consultores: 'Equipe & Permissões', importacoes: 'Importações & CSV' };
+                const sub = { branding: 'Logo, cor e senhas', automacoes: 'Vistos, churn e risco', claudia: 'Tom, limites, guardrails e testes', integracoes: 'DigiSac e Storage', consultores: 'Cargos e acesso', importacoes: 'Carga em lote de dados' };
+                const icons = { branding: '🎨', automacoes: '⏰', claudia: '🤖', integracoes: '🔌', consultores: '👥', importacoes: '🛠️' };
                 const isActive = this.activeTab === tab;
                 return `
                   <button id="tab-${tab}-btn" class="w-full text-left p-3 rounded-xl transition flex items-start gap-3 select-none ${isActive ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 font-extrabold border border-indigo-200/70 dark:border-indigo-800/70 shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 font-semibold'}">
@@ -1706,6 +1715,7 @@ export class ConfiguracoesPage {
     switch (this.activeTab) {
       case 'branding': return this.renderTabBranding();
       case 'automacoes': return this.renderTabAutomacoes();
+      case 'claudia': return this.claudiaTabView.render();
       case 'integracoes': return this.renderTabIntegracoes();
       case 'consultores': return this.renderTabConsultores();
       case 'importacoes': return this.renderTabImportacoes();

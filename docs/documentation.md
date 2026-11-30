@@ -376,6 +376,11 @@ O PaxFlow atende **agências de viagem de pequeno e médio porte** que:
   - Cadastro de novo consultor com criação de credencial no Supabase Auth e definição da flag `participa_metricas`
   - Modal de edição com troca de avatar, redefinição de senha e interruptor `🎯 Participa de Campanhas, Metas e KPIs`
   - **Governança de Métricas**: Usuários com `participa_metricas = false` são excluídos de rankings comerciais, metas de equipe e leaderboards de XP, mantendo o total financeiro da agência.
+- **Aba Claudia (Triagem IA)** (`public.claudia_config` e `public.claudia_atendimentos`):
+  - **Controle Mestre & Canais**: chave de 3 estados (`Desligada`, `Modo Homologação / Whitelist` e `Produção`), interruptores por canal (WhatsApp Digisac, Instagram DM, Comentários e Áudios) e janela de horário (`24/7` ou `Apenas Fora do Expediente`).
+  - **Whitelist de Testes Direcionados**: lista de telefones E.164 e `@perfis` autorizados para validar o robô em ambiente real ignorando 100% dos clientes fora da lista.
+  - **Tom de Fala, Limites & Guardrails**: seleção de estilo de voz (*Acolhedor*, *Consultivo/Executivo*, *Concierge Luxury*), mensagens editáveis, limite máximo de turnos por atendimento, trava contra pergunta de budget e invenção de preços, detecção automática de pós-venda, palavras-gatilho de transbordo humano e produtos não operados.
+  - **Playground Simulador Interno**: chat de testes integrado à tela com inspetor de JSON em tempo real, cenários rápidos e simulação de handoff no Kanban (incluindo desmembramento de múltiplos destinos).
 - **Aba Importações**:
   - Área de upload drag-and-drop para arquivos CSV de chamados/oportunidades
   - Mapeador dinâmico De-Para de colunas e matching inteligente de atendentes

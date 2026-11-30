@@ -93,7 +93,7 @@ Como agora toda a inteligência comercial terá painel próprio em **`Configura�
 
 | Item | Quando é necessário | Responsável | Status |
 | :--- | :---: | :--- | :---: |
-| Tabelas `claudia_config` e `claudia_atendimentos` + Tela no PaxFlow | **Etapa 1 (Agora)** | Desenvolvimento PaxFlow | ⏳ Pronto para iniciar |
+| Tabelas `claudia_config` e `claudia_atendimentos` + Tela e Simulador no PaxFlow | **Etapa 1** | Desenvolvimento PaxFlow | ✅ Concluído (Migration pronta para execução) |
 | Chave de API de IA (`AI_API_KEY` — Gemini ou Claude) | **Etapa 2** | Agência / TI | ⏳ Pendente |
 | Token de API do Digisac + IDs das Filas (Triagem, Vendas, Pós-Venda) | **Etapa 2** | Agência | ⏳ Pendente |
 | Lista de celulares de teste para a **Whitelist de Homologação** | **Etapa 3** | Agência | ⏳ Pendente |

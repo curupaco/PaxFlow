@@ -1202,6 +1202,13 @@ export const HELP_ITEMS: HelpItem[] = [
     details: 'Para análises de médio prazo, trimestres ou ano completo no Contas a Pagar:\n\n1. **Seletor de Múltiplos Meses com Popover Flutuante**: O campo de mês conta com um menu flutuante ergonômico que permite marcar múltiplos meses simultâneos em chips interativos.\n2. **Atalhos Rápidos em 1-Clique**: Botões instantâneos para `Mês Atual`, `Trimestre` (Q1, Q2, Q3 ou Q4) e `Ano Todo` (todos os 12 meses selecionados).\n3. **Resumo e Indicadores Dinâmicos**: O rótulo do filtro exibe o período de forma concisa (ex: `Out, Nov`, `Ano Todo (12 meses)`), e os cards de liquidez recalculam os totais somando todo o intervalo escolhido.\n4. **Download de CSV Dinâmico**: Ao clicar em `📥 Exportar CSV`, o arquivo gerado traz os meses selecionados no próprio nome do arquivo (ex: `contas_a_pagar_2026_out_nov.csv`).'
   },
   {
+    id: 'claudia-governanca-simulador',
+    modulo: 'geral',
+    label: '🤖 PaxFlow Claudia™: Governança, Whitelist e Simulador de Triagem',
+    description: 'Como ligar/desligar a Claudia, ajustar tom de fala, limites, guardrails e testar sem afetar clientes reais.',
+    details: 'No menu **Configurações -> Aba Claudia (Triagem IA)**, administradores controlam todo o comportamento da assistente autônoma:\n\n1. **Modo de Operação em 3 Estados**:\n   - `🔴 Desligada`: Kill Switch geral.\n   - `🧪 Homologação (Whitelist)`: responde **exclusivamente** aos números e `@perfis` cadastrados na Whitelist de testes, ignorando 100% dos clientes reais.\n   - `🟢 Produção`: ativa para todos os novos leads nos canais habilitados.\n2. **Tom de Fala & Limites**: escolha entre estilo *Acolhedor*, *Consultivo/Executivo* ou *Concierge Luxury*, edite mensagens padrão e defina o limite máximo de turnos e janela de contexto.\n3. **Guardrails Comerciais**: travas contra pergunta de budget e estimativa de preços, transferência imediata ao detectar pós-venda ou palavras-gatilho humanas e checagem documental pré-venda.\n4. **Playground Simulador Interno**: teste cenários completos na própria tela de Configurações vendo o JSON extraído em tempo real e simulando a criação de orçamentos no Kanban.'
+  },
+  {
     id: 'visual-tipografia-tabular-mineral',
     modulo: 'geral',
     label: '💎 Padrão Visual PaxFlow: Tipografia Tabular, Paleta Mineral e Status Dots',

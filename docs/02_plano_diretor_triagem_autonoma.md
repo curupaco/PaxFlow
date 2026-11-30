@@ -259,10 +259,10 @@ Para permitir testes exaustivos sem ligar o robô para os clientes reais:
 
 ## 6. As 4 Fases do Plano de Execução (Ordem "PaxFlow-First")
 
-### Fase 1: Construção no PaxFlow (Banco + Tela de Configurações + Simulador Interno)
-- [ ] Criação da migration com as tabelas `public.claudia_config` e `public.claudia_atendimentos`.
-- [ ] Desenvolvimento do serviço `ClaudiaConfigService` e da aba **`Configurações -> Claudia (Triagem IA)`** no PaxFlow com todos os 6 blocos (Modo de Operação, Whitelist, Tom de Fala, Limites, Guardrails e Vínculo de Filas).
-- [ ] Construção do **Simulador "Playground da Claudia"** dentro da tela de Configurações para testar prompts, extração JSON, guardrails e criação de orçamento no Kanban 100% dentro do PaxFlow.
+### Fase 1: Construção no PaxFlow (Banco + Tela de Configurações + Simulador Interno) — ✅ Concluída em 30/11/2026
+- [x] Criação da migration com as tabelas `public.claudia_config` e `public.claudia_atendimentos` (`supabase/migrations/20261130_claudia_triagem_autonoma.sql`).
+- [x] Desenvolvimento do serviço `ClaudiaConfigService` e da aba **`Configurações -> Claudia (Triagem IA)`** no PaxFlow com todos os 6 blocos (Modo de Operação, Whitelist, Tom de Fala, Limites, Guardrails e Vínculo de Filas).
+- [x] Construção do **Simulador "Playground da Claudia"** dentro da tela de Configurações para testar prompts, extração JSON, guardrails e criação de orçamento no Kanban 100% dentro do PaxFlow.
 
 ### Fase 2: Cérebro da Claudia & Link com Digisac / LLM
 - [ ] Desenvolvimento da Edge Function `claudia-webhook` lendo dinamicamente as regras salvas em `public.claudia_config`.
