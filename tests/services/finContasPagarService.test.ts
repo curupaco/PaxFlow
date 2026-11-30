@@ -408,7 +408,7 @@ describe('FinContasPagarService - Testes Subcutâneos', () => {
     }));
   });
 
-  it('deve retornar sucesso com fallback Zero-Break ao capturar erro 42P01 em editarConta', async () => {
+  it('deve falhar de forma transparente (Fail-Fast) ao capturar erro 42P01 em editarConta', async () => {
     // Setup
     vi.mocked(supabase.from).mockReturnValue({
       select: vi.fn().mockReturnValue({
@@ -428,15 +428,14 @@ describe('FinContasPagarService - Testes Subcutâneos', () => {
     });
 
     // Assert
-    expect(res.sucesso).toBe(true);
-    expect(res.afetadas).toBe(1);
+    expect(res.sucesso).toBe(false);
+    expect(res.erro).toContain('relation does not exist');
   });
 
   it('deve buscar todas as contas atrasadas históricas ignorando travas de mês quando status for atrasado', async () => {
     // Setup
     const gteMock = vi.fn();
     const lteMock = vi.fn();
-    const inMock = vi.fn();
 
     const contasMock = [
       {
@@ -594,12 +593,12 @@ describe('FinContasPagarService - Testes Subcutâneos', () => {
       error: null
     });
 
-    const mockLte = vi.fn().mockImplementation((col: string, val: string) => {
+    const mockLte = vi.fn().mockImplementation((_col: string, val: string) => {
       lteRecebido = val;
       return { order: mockOrder };
     });
 
-    const mockGte = vi.fn().mockImplementation((col: string, val: string) => {
+    const mockGte = vi.fn().mockImplementation((_col: string, val: string) => {
       gteRecebido = val;
       return { lte: mockLte };
     });
@@ -1226,12 +1225,267 @@ describe('FinContasPagarService - Testes Subcutâneos', () => {
     vi.mocked(supabase.from).mockReturnValue(mockChain);
 
     // Action
-    const resultado = await FinContasPagarService.listarContas({ periodoTipo: 'mes', mes: 11, ano: 2026 });
+    const resultado = await FinContasPagarService.listarContas({ periodoTipo: 'mes', mes: 11, ano: 2026, status: 'todos' });
 
     // Assert
     expect(orExprRecebida).toContain('data_pagamento.gte.2026-11-01');
     expect(orExprRecebida).toContain('data_vencimento.gte.2026-11-01');
     expect(resultado.map(c => c.id)).toEqual(['pago-mes-atual-venc-anterior']);
+  });
+
+  it('cadastrarConta parcelada no dia 31 deve ajustar fevereiro e meses de 30 dias sem transbordo de calendário', async () => {
+    // Setup
+    let insertsCapturados: any[] = [];
+    vi.mocked(supabase.from).mockImplementation((tabela: string) => {
+      if (tabela === 'fin_contas_pagar') {
+        return {
+          insert: vi.fn().mockImplementation((payload: any[]) => {
+            insertsCapturados = payload;
+            return {
+              select: vi.fn().mockResolvedValue({
+                data: payload.map((_, i) => ({ id: `id-${i + 1}` })),
+                error: null
+              })
+            };
+          })
+        } as any;
+      }
+      return {} as any;
+    });
+
+    // Action
+    const res = await FinContasPagarService.cadastrarConta({
+      tipoCustoId: 'tc-1',
+      categoriaId: 'cat-1',
+      favorecido: 'Fornecedor Dia 31',
+      descricao: 'Contrato Mensal',
+      valorNominal: 1000,
+      dataVencimento: '2026-01-31',
+      tipoLancamento: 'parcelado',
+      totalParcelas: 4,
+      criadoPorId: 'admin-1'
+    });
+
+    // Assert
+    expect(res.sucesso).toBe(true);
+    expect(insertsCapturados.map(i => i.data_vencimento)).toEqual([
+      '2026-01-31',
+      '2026-02-28',
+      '2026-03-31',
+      '2026-04-30'
+    ]);
+  });
+
+  it('baixarConta parcial deve propagar fornecedor_id, forma_pagamento e contrato_recorrente_id para o saldo residual', async () => {
+    // Setup
+    const contaOriginal = {
+      id: 'conta-parcial-1',
+      tipo_custo_id: 'tc-1',
+      categoria_id: 'cat-1',
+      subcategoria_id: null,
+      conta_bancaria_id: 'banco-santander',
+      viagem_id: 'viagem-99',
+      fornecedor_id: 'forn-abc',
+      contrato_recorrente_id: 'contrato-xyz',
+      forma_pagamento: 'pix',
+      favorecido: 'Operadora ABC',
+      descricao: 'Repasse Hotel',
+      valor_nominal: 1000,
+      data_vencimento: '2026-11-25',
+      data_vencimento_operacional: '2026-11-25',
+      parcela_numero: 1,
+      parcela_total: 2,
+      status: 'pendente'
+    };
+
+    let insertResidual: any = null;
+    vi.mocked(supabase.from).mockImplementation((tabela: string) => {
+      if (tabela === 'fin_contas_pagar') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({ data: contaOriginal, error: null })
+            })
+          }),
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ error: null })
+          }),
+          insert: vi.fn().mockImplementation((payload: any) => {
+            insertResidual = payload;
+            return {
+              select: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({ data: { id: 'residual-1' }, error: null })
+              })
+            };
+          })
+        } as any;
+      }
+      if (tabela === 'fin_auditoria') {
+        return { insert: vi.fn().mockResolvedValue({ error: null }) } as any;
+      }
+      return {} as any;
+    });
+
+    // Action
+    const res = await FinContasPagarService.baixarConta({
+      contaId: 'conta-parcial-1',
+      dataPagamento: '2026-11-25',
+      contaBancariaId: 'banco-santander',
+      formaPagamento: 'transferencia',
+      valorPagoTotal: 600,
+      usuarioId: 'admin-1'
+    });
+
+    // Assert
+    expect(res.sucesso).toBe(true);
+    expect(res.residualGeradoId).toBe('residual-1');
+    expect(insertResidual.valor_nominal).toBe(400);
+    expect(insertResidual.fornecedor_id).toBe('forn-abc');
+    expect(insertResidual.contrato_recorrente_id).toBe('contrato-xyz');
+    expect(insertResidual.forma_pagamento).toBe('transferencia');
+    expect(insertResidual.conta_bancaria_id).toBe('banco-santander');
+  });
+
+  it('avaliarAlertaViagemVinculada deve classificar viagem cancelada como bloqueio, sem data_financeiro como atencao e quitada como ok', () => {
+    // Setup
+    const contaCancelada = {
+      id: 'c1',
+      viagem_id: 'v1',
+      viagem: { id: 'v1', destino: 'Cancún', status: 'cancelada', codigo_localizador: 'LOC123', data_financeiro: '2026-11-01' }
+    } as any;
+    const contaPendenteFin = {
+      id: 'c2',
+      viagem_id: 'v2',
+      viagem: { id: 'v2', destino: 'Paris', status: 'confirmada', codigo_localizador: 'LOC456', data_financeiro: null }
+    } as any;
+    const contaQuitada = {
+      id: 'c3',
+      viagem_id: 'v3',
+      viagem: { id: 'v3', destino: 'Orlando', status: 'confirmada', codigo_localizador: 'LOC789', data_financeiro: '2026-11-10' }
+    } as any;
+
+    // Action
+    const alertaCancelada = FinContasPagarService.avaliarAlertaViagemVinculada(contaCancelada);
+    const alertaPendente = FinContasPagarService.avaliarAlertaViagemVinculada(contaPendenteFin);
+    const alertaQuitada = FinContasPagarService.avaliarAlertaViagemVinculada(contaQuitada);
+
+    // Assert
+    expect(alertaCancelada?.nivel).toBe('bloqueio');
+    expect(alertaPendente?.nivel).toBe('atencao');
+    expect(alertaQuitada?.nivel).toBe('ok');
+  });
+
+  it('baixarConta parcial não deve enviar fornecedor_id no insert residual quando a conta do banco não possuir essa coluna', async () => {
+    // Setup
+    const contaSchemaReal = {
+      id: 'conta-real-1',
+      tipo_custo_id: 'tc-1',
+      categoria_id: 'cat-1',
+      subcategoria_id: null,
+      conta_bancaria_id: 'banco-santander',
+      viagem_id: null,
+      contrato_recorrente_id: null,
+      forma_pagamento: 'pix',
+      favorecido: 'Cia Aérea',
+      descricao: 'Bilhete',
+      valor_nominal: 500,
+      data_vencimento: '2026-11-28',
+      data_vencimento_operacional: '2026-11-28',
+      parcela_numero: 1,
+      parcela_total: 1,
+      status: 'pendente'
+    };
+
+    let insertResidual: any = null;
+    vi.mocked(supabase.from).mockImplementation((tabela: string) => {
+      if (tabela === 'fin_contas_pagar') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({ data: contaSchemaReal, error: null })
+            })
+          }),
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ error: null })
+          }),
+          insert: vi.fn().mockImplementation((payload: any) => {
+            insertResidual = payload;
+            return {
+              select: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({ data: { id: 'residual-real-1' }, error: null })
+              })
+            };
+          })
+        } as any;
+      }
+      if (tabela === 'fin_auditoria') {
+        return { insert: vi.fn().mockResolvedValue({ error: null }) } as any;
+      }
+      return {} as any;
+    });
+
+    // Action
+    const res = await FinContasPagarService.baixarConta({
+      contaId: 'conta-real-1',
+      dataPagamento: '2026-11-28',
+      contaBancariaId: 'banco-santander',
+      valorPagoTotal: 200,
+      usuarioId: 'admin-1'
+    });
+
+    // Assert
+    expect(res.sucesso).toBe(true);
+    expect('fornecedor_id' in insertResidual).toBe(false);
+    expect(insertResidual.valor_nominal).toBe(300);
+  });
+
+  it('listarContas com filtro mensal e buscaGeral não deve sobrescrever a cláusula .or de datas', async () => {
+    // Setup
+    const orCalls: string[] = [];
+    const registros = [
+      {
+        id: 'c-match',
+        status: 'pendente',
+        favorecido: 'Hotel Copacabana',
+        descricao: 'Hospedagem',
+        data_vencimento: '2026-11-15',
+        data_vencimento_operacional: '2026-11-15',
+        valor_nominal: 1200
+      },
+      {
+        id: 'c-outro',
+        status: 'pendente',
+        favorecido: 'Outra Empresa',
+        descricao: 'Taxa',
+        data_vencimento: '2026-11-16',
+        data_vencimento_operacional: '2026-11-16',
+        valor_nominal: 300
+      }
+    ];
+    const mockChain: any = {
+      select: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      or: vi.fn().mockImplementation((expr: string) => {
+        orCalls.push(expr);
+        return mockChain;
+      }),
+      then: (resolve: any) => resolve({ data: registros, error: null })
+    };
+    vi.mocked(supabase.from).mockReturnValue(mockChain);
+
+    // Action
+    const res = await FinContasPagarService.listarContas({
+      periodoTipo: 'mes',
+      mes: 11,
+      ano: 2026,
+      status: 'todos',
+      buscaGeral: 'copacabana'
+    });
+
+    // Assert
+    expect(orCalls).toHaveLength(1);
+    expect(orCalls[0]).toContain('data_pagamento.gte.2026-11-01');
+    expect(res.map(c => c.id)).toEqual(['c-match']);
   });
 });
 

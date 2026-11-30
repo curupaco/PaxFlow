@@ -1,4 +1,4 @@
-import { supabase, getSessaoAtual } from '../services/supabase';
+import { getSessaoAtual } from '../services/supabase';
 import { PerfilConsultor, FinContaPagar } from '../types';
 import {
   ConciliacaoService,

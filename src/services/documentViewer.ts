@@ -15,7 +15,7 @@ export class DocumentViewer {
     fileName: string,
     fileUrlOrId: string,
     mimeType: string = 'application/pdf',
-    clientData?: any
+    _clientData?: any
   ): Promise<void> {
     // 1. Extrair o ID do arquivo/pasta
     let fileId = this.extrairFileId(fileUrlOrId);

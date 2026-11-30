@@ -9,9 +9,7 @@ import { showCustomConfirm } from '../../services/dialog';
 import { SendTemplateMessageModal } from './SendTemplateMessageModal';
 import { renderHelpIcon } from '../../utils/helpHelper';
 import { parsePnrText } from '../../utils/pnrParser';
-import { StudioExtractionService } from '../../services/studioExtractionService';
-import { confirmUnsavedChanges } from '../common/UnsavedChangesModal';
-import { ClienteDetalhesModal } from '../common/ClienteDetalhesModal';
+import { StudioExtractionService } from '../../services/studioExtractionService';import { ClienteDetalhesModal } from '../common/ClienteDetalhesModal';
 import { RemarcacaoModal } from './RemarcacaoModal';
 import { SolicitarReembolsoModal } from '../reembolsos/SolicitarReembolsoModal';
 import { EditarReembolsoModal } from '../reembolsos/EditarReembolsoModal';
@@ -40,7 +38,6 @@ import {
   isTipoRav,
   isTipoMarkup,
   calcularFinanceiroProduto,
-  parseFinancialNumber,
   isLocBloqueadoPorEdicao
 } from '../../utils/productFinancialHelper';
 import { limparObservacoesTralha } from '../../services/anexosService';
@@ -377,15 +374,6 @@ export class EditTravelModal {
 
     // Compilar cronograma geral de datas
     const cronograma: { data: string; rotulo: string; tipo: string; cor: string }[] = [];
-
-    const formatarDataLocal = (dStr: string) => {
-      if (!dStr) return '';
-      const dataApenas = dStr.includes('T') ? dStr.split('T')[0] : dStr.split(' ')[0];
-      const parts = dataApenas.split('-');
-      if (parts.length !== 3) return dStr;
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    };
-
     if (v.data_ida) {
       cronograma.push({
         data: v.data_ida,
@@ -2431,7 +2419,7 @@ export class EditTravelModal {
     const editContainerDatas = document.getElementById(`edit-container-datas-adicionais-${prodId}`) as HTMLElement;
     const addDateRow = (rotulo: string, dataIso: string) => {
       const dataBr = dataIso ? dataIso.split('-').reverse().join('/') : '';
-      const rowId = `row-edit-data-adicional-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+      const rowId = `row-edit-data-adicional-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const newRow = document.createElement('div');
       newRow.id = rowId;
       newRow.className = 'grid grid-cols-[1fr_1fr_auto] gap-2 items-end bg-slate-100/50 dark:bg-slate-800/30 p-2 rounded-lg border border-slate-200/40 dark:border-slate-800/40';

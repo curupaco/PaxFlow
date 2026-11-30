@@ -1,9 +1,5 @@
-import { supabase, getSessaoAtual } from '../services/supabase';
-import { uploadDocumentoCliente } from '../services/googleDrive';
-import { AnexosService } from '../services/anexosService';
-import { UploadAnexoModal } from '../components/common/UploadAnexoModal';
-import { getAvatarSvg } from '../services/avatars';
-import { Cliente, ClientePassaporte, PerfilConsultor } from '../types';
+import { supabase, getSessaoAtual } from '../services/supabase';import { AnexosService } from '../services/anexosService';
+import { UploadAnexoModal } from '../components/common/UploadAnexoModal';import { Cliente, ClientePassaporte, PerfilConsultor } from '../types';
 import { showCustomConfirm, showCustomPrompt } from '../services/dialog';
 import { ClienteSearchService } from '../services/clienteSearchService';
 

@@ -1586,7 +1586,7 @@ export class OrcamentosPage {
     const inputTelefone = document.getElementById('input-orc-telefone') as HTMLInputElement;
     const inputEmail = document.getElementById('input-orc-email') as HTMLInputElement;
 
-    const showLinkedClientIndicator = (nome: string) => {
+    const showLinkedClientIndicator = (_nome: string) => {
       clearLinkedClientIndicator();
       const label = inputNome.previousElementSibling || inputNome.parentElement?.previousElementSibling;
       if (label) {
@@ -1605,7 +1605,7 @@ export class OrcamentosPage {
       document.getElementById('linked-client-badge')?.remove();
     };
 
-    const filterAndShowSuggestions = async (inputEl: HTMLInputElement, field: 'nome' | 'telefone' | 'email') => {
+    const filterAndShowSuggestions = async (inputEl: HTMLInputElement, _field: 'nome' | 'telefone' | 'email') => {
       const val = inputEl.value.trim();
       document.getElementById('cliente-autocomplete-dropdown')?.remove();
 
@@ -1902,7 +1902,7 @@ export class OrcamentosPage {
           
           // 3. Se ainda assim não tiver ID (ou se for fallback mode), cria um ID offline temporário
           if (!finalClienteId) {
-            finalClienteId = 'cli-offline-' + Math.random().toString(36).substr(2, 9);
+            finalClienteId = 'cli-offline-' + Math.random().toString(36).slice(2, 11);
             isNewClientCreated = true;
             
             // Adiciona na lista local de clientes
@@ -1960,7 +1960,7 @@ export class OrcamentosPage {
         }
       }
 
-      const novoOrcId = 'orc-' + Math.random().toString(36).substr(2, 9);
+      const novoOrcId = 'orc-' + Math.random().toString(36).slice(2, 11);
       let documentosUploaded: string[] = [];
       if (arquivoSelecionado) {
         try {
@@ -2911,7 +2911,7 @@ export class OrcamentosPage {
           prodDescricao = `Serviço agregado para ${orc.destino}`;
         }
 
-        let clienteId = cId || 'cli-mocked-' + Math.random().toString(36).substr(2, 9);
+        let clienteId = cId || 'cli-mocked-' + Math.random().toString(36).slice(2, 11);
         let folderDriveUrl = orc.documentosUrl && orc.documentosUrl.length > 0 ? orc.documentosUrl[0] : '';
         let resultViagemId: string | undefined;
 

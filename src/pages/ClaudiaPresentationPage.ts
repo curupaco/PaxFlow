@@ -1,4 +1,3 @@
-import { escapeHtml } from '../utils/textHelper';
 
 export class ClaudiaPresentationPage {
   private container: HTMLElement;

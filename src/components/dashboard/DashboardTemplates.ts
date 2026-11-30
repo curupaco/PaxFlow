@@ -1,4 +1,4 @@
-import { renderCurrencyInputHTML, renderDateInputHTML } from '../../utils/masks';
+import { renderCurrencyInputHTML } from '../../utils/masks';
 import { renderHelpIcon } from '../../utils/helpHelper';
 import { isTipoRav, isTipoMarkup } from '../../utils/productFinancialHelper';
 
@@ -277,7 +277,7 @@ export function renderNovoProdutoFormHTML(tiposProduto: any[]): string {
  */
 export function renderLateralEditorPaneHTML(
   selectedProduct: any,
-  activeTab: string,
+  _activeTab: string,
   tiposProduto: any[],
   getIconForType: (tipo: string) => string,
   isLocConferido = false

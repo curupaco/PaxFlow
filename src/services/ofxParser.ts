@@ -26,7 +26,7 @@ export interface ExtratoOFXResult {
 }
 
 /**
- * Converte data no formato OFX (ex: 20261015120000[-03:EST] ou 20261015) para YYYY-MM-DD
+ * Converte data no formato OFX (ex: 20261015120000 com fuso -03 ou 20261015) para YYYY-MM-DD
  */
 export function formatarDataOFX(rawDate: string): string {
   if (!rawDate) return new Date().toISOString().split('T')[0];
@@ -98,7 +98,7 @@ export function parseOFX(conteudo: string): ExtratoOFXResult {
     const docRef = (checknumMatch ? checknumMatch[1] : (fitidMatch ? fitidMatch[1] : '')).trim();
     const fitid = fitidMatch ? fitidMatch[1].trim() : undefined;
     const checknum = checknumMatch ? checknumMatch[1].trim() : undefined;
-    const idUnico = fitid || `trn-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    const idUnico = fitid || `trn-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
     transacoes.push({
       id: idUnico,

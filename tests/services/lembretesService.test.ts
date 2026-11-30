@@ -63,7 +63,7 @@ describe('Lembretes e Resolução de Passageiro - Testes Subcutâneos', () => {
     });
 
     // Action
-    const alerts = await InboxService.loadAndBuildAlerts(user, perfil, 3);
+    const alerts = await InboxService.loadAndBuildAlerts(user, perfil as any, 3);
     const lembreteAlert = alerts.find(a => a.id === 'manual-lem-1');
 
     // Assert
@@ -107,7 +107,7 @@ describe('Lembretes e Resolução de Passageiro - Testes Subcutâneos', () => {
     });
 
     // Action
-    const alerts = await InboxService.loadAndBuildAlerts(user, perfil, 3);
+    const alerts = await InboxService.loadAndBuildAlerts(user, perfil as any, 3);
     const alert = alerts.find(a => a.id === 'manual-lem-2');
 
     // Assert

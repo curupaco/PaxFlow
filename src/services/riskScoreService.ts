@@ -1,4 +1,4 @@
-import { Viagem, Cliente, GlobalSettings, RiskScoreResult, RiskItem, RiskTimelineEntry, ProdutoViagem, PerfilConsultor, ExigenciaDestinoViagem } from '../types';
+import { Viagem, Cliente, GlobalSettings, RiskScoreResult, RiskItem, ProdutoViagem, PerfilConsultor, ExigenciaDestinoViagem } from '../types';
 import { supabase } from './supabase';
 import { isRiskScoreEnabled } from '../utils/featureFlags';
 import { ContatosEmbarqueService } from './contatosEmbarqueService';

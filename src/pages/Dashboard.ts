@@ -23,12 +23,9 @@ import { ORIGENS_LEAD_PADRAO } from '../controllers/cadastrosController';
 import { isNextTripEnabled } from '../utils/featureFlags';
 import { renderSkeletonTable } from '../utils/skeletonHelper';
 import {
-  calcularFinanceiroProduto,
   verificarViagemTotalmentePaga
 } from '../utils/productFinancialHelper';
 import { excluirViagemCascata } from '../controllers/viagensController';
-import { ContatosEmbarqueService } from '../services/contatosEmbarqueService';
-
 // Injeta estilos premium e animações micro-interativas para SLAs diretamente no DOM
 if (typeof document !== 'undefined') {
   const style = document.createElement('style');

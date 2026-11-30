@@ -1,7 +1,7 @@
 import { supabase } from '../../services/supabase';
-import { Viagem, Cliente, ProdutoViagem, GlobalSettings, RiskScoreResult, RiskItem } from '../../types';
+import { Viagem, Cliente, ProdutoViagem, GlobalSettings, RiskItem } from '../../types';
 import { RiskScoreService } from '../../services/riskScoreService';
-import { showCustomAlert, showCustomConfirm, showCustomPrompt } from '../../services/dialog';
+import { showCustomAlert, showCustomPrompt } from '../../services/dialog';
 import { registrarXp } from '../../services/gamification';
 import { showBadgeCelebrationModal } from '../../utils/celebrations';
 

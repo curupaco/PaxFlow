@@ -190,7 +190,7 @@ const getMockDataForTable = (table: string): any[] => {
       ];
     }
     else if (table === 'notificacoes') {
-      defaultData = MOCK_ALERTS.map((a, index) => ({
+      defaultData = MOCK_ALERTS.map((a, _index) => ({
         id: a.id.replace('mention-', '').replace('passport-', '').replace('refund-', ''),
         user_id: 'sandbox-user-id',
         tipo_item: a.type === 'passport' ? 'viagem' : 'mensagem',
@@ -363,7 +363,7 @@ export const supabase = new Proxy(realSupabase, {
 
           const makeQueryBuilder = (currentData: any[]): any => {
             const builder: any = {
-              select: (columns: string, options?: any) => {
+              select: (columns: string, _options?: any) => {
                 return makeQueryBuilder(currentData);
               },
               eq: (column: string, value: any) => {
@@ -394,13 +394,13 @@ export const supabase = new Proxy(realSupabase, {
                 });
                 return makeQueryBuilder(filtered);
               },
-              not: (column: string, operator: string, value: any) => {
+              not: (column: string, _operator: string, _value: any) => {
                 return makeQueryBuilder(currentData);
               },
               or: (filterStr: string) => {
                 return makeQueryBuilder(currentData);
               },
-              order: (column: string, options?: any) => {
+              order: (column: string, _options?: any) => {
                 return makeQueryBuilder(currentData);
               },
               range: (from: number, to: number) => {
@@ -449,7 +449,7 @@ export const supabase = new Proxy(realSupabase, {
                 const arrayPayload = Array.isArray(payload) ? payload : [payload];
                 const db = getData();
                 const newItems = arrayPayload.map(item => ({
-                  id: item.id || 'sandbox-id-' + Math.random().toString(36).substr(2, 9),
+                  id: item.id || 'sandbox-id-' + Math.random().toString(36).slice(2, 11),
                   created_at: new Date().toISOString(),
                   updated_at: new Date().toISOString(),
                   ...item
@@ -516,7 +516,7 @@ export const supabase = new Proxy(realSupabase, {
                     updatedItems.push(nextDb[idx]);
                   } else {
                     const newItem = {
-                      id: item.id || 'sandbox-id-' + Math.random().toString(36).substr(2, 9),
+                      id: item.id || 'sandbox-id-' + Math.random().toString(36).slice(2, 11),
                       created_at: new Date().toISOString(),
                       updated_at: new Date().toISOString(),
                       ...item
@@ -606,7 +606,7 @@ export const supabase = new Proxy(realSupabase, {
             return Promise.resolve({ data: true, error: null });
           }
           if (rpcName === 'admin_create_user') {
-            const newId = 'sandbox-user-id-' + Math.random().toString(36).substr(2, 9);
+            const newId = 'sandbox-user-id-' + Math.random().toString(36).slice(2, 11);
             const mockProfiles = getMockDataForTable('profiles');
             const newUser = {
               id: newId,

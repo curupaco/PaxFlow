@@ -1,6 +1,4 @@
 import { supabase } from './supabase';
-import { Orcamento } from '../types';
-
 /**
  * Faz o parsing de uma string de CSV para uma matriz bidimensional (linhas e colunas),
  * tratando delimitadores (; ou ,), aspas duplas, aspas duplas escapadas ("")
@@ -75,7 +73,7 @@ export function parseCSV(text: string): string[][] {
  */
 export async function batchInsertOrcamentos(
   orcamentos: any[],
-  userId: string,
+  _userId: string,
   isOffline: boolean
 ): Promise<{ success: boolean; count: number; error?: any }> {
   if (orcamentos.length === 0) {
@@ -88,7 +86,7 @@ export async function batchInsertOrcamentos(
 
   // Persistência oficial em lote no Supabase
   try {
-    const { data, error } = await supabase
+    const { data: _data, error } = await supabase
       .from('orcamentos')
       .insert(orcamentos);
 

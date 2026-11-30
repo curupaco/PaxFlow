@@ -888,7 +888,7 @@ describe('AnexosService - Testes Subcutâneos com Múltiplos Anexos e Resiliênc
       AnexosService.uploadAnexo({
         file: mockFile,
         rotulo: 'Apólice de Seguro',
-        tipo_documento: 'SEGURO_VIAGEM',
+        tipo_documento: 'SEGURO_VIAGEM' as any,
         viagem_id: 'viagem-seguro',
         user_id: 'user-consultor-123'
       })

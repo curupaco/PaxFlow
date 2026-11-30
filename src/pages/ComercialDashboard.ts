@@ -1,19 +1,14 @@
 import { supabase, getSessaoAtual } from '../services/supabase';
 import { Orcamento, Viagem, PerfilConsultor, MetaPeriodo, MetaFaixa } from '../types';
-import { getAvatarSvg, mesclarAvataresLocais } from '../services/avatars';
-import { showCustomConfirm } from '../services/dialog';
-import { MetasService } from '../services/metasService';
+import { getAvatarSvg, mesclarAvataresLocais } from '../services/avatars';import { MetasService } from '../services/metasService';
 import { parseBrFloat } from '../services/csvImporter';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { NextTripDashboardWidget } from '../components/dashboard/NextTripDashboardWidget';
 import { NextTripEngineService } from '../services/nextTripEngineService';
-import { SendTemplateMessageModal } from '../components/dashboard/SendTemplateMessageModal';
-import { UpsellEngineService } from '../services/upsellEngineService';
-import { ViagensDivisoesService } from '../services/viagensDivisoesService';
+import { SendTemplateMessageModal } from '../components/dashboard/SendTemplateMessageModal';import { ViagensDivisoesService } from '../services/viagensDivisoesService';
 import { 
   PerformanceComparativaService, 
   PresetPacingTipo, 
-  KpisComparativosResult, 
   CurvaSResult, 
   LinhaConsultorComparativo 
 } from '../services/performanceComparativaService';
@@ -1096,11 +1091,7 @@ export class ComercialDashboard {
     // 3. Negociação (Passaram para Aguardando Proposta ou Ganho)
     const t3_negociacao = aguardando + ganhosCount;
     // 4. Ganho (Concluído Aceito)
-    const t4_ganho = ganhosCount;
-
-    // Percentuais de largura dos cards
-    const w1 = 100;
-    const w2 = t1_leads > 0 ? (t2_cotacao / t1_leads) * 100 : 0;
+    const t4_ganho = ganhosCount;    const w2 = t1_leads > 0 ? (t2_cotacao / t1_leads) * 100 : 0;
     const w3 = t2_cotacao > 0 ? (t3_negociacao / t2_cotacao) * 100 : 0;
     const w4 = t3_negociacao > 0 ? (t4_ganho / t3_negociacao) * 100 : 0;
 

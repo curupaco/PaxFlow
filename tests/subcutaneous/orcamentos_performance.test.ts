@@ -180,7 +180,7 @@ describe('Orçamentos & Funil Kanban - Testes Subcutâneos de Performance', () =
       totalCount: 1,
       page: 1,
       limit: 10
-    });
+    } as any);
 
     const termoCurto = 'Ed';
     const termoValido = 'Edu';

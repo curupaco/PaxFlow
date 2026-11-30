@@ -440,7 +440,7 @@ export class StudioExtractionService {
   /**
    * Analisa o conteúdo textual de um documento identificando voos, hotéis e serviços.
    */
-  public static analisarTextoDocumento(texto: string, nomeArquivo: string = ''): StudioDadosExtraidos {
+  public static analisarTextoDocumento(texto: string, _nomeArquivo: string = ''): StudioDadosExtraidos {
     const resultado: StudioDadosExtraidos = {
       voos: [],
       hospedagens: [],
@@ -644,9 +644,7 @@ export class StudioExtractionService {
     }
 
     // Extração de Passageiros - Modelo MSC (Primeiro nome ... Último nome ... Data de nascimento)
-    if (texto.includes('FORMULÁRIO DE EMBARQUE') && texto.includes('MSC')) {
-      const mscPaxRegex = /Primeiro\s+nome[\s\r\n]+([A-Z\s]+?)[\s\r\n]+(?:Primeiro\s+nome[\s\r\n]+([A-Z\s]+?)[\s\r\n]+)?Último\s+nome[\s\r\n]+([A-Z\s]+?)[\s\r\n]+(?:Último\s+nome[\s\r\n]+([A-Z\s]+?)[\s\r\n]+)?Nacionalidade[\s\S]*?Data\s+de\s+nascimento[\s\r\n]+([0-9]{2}\/[0-9]{2}\/[0-9]{4})[\s\r\n]+(?:Data\s+de\s+nascimento[\s\r\n]+([0-9]{2}\/[0-9]{2}\/[0-9]{4}))?/i;
-      // Procura nomes de hóspedes explícitos em Hóspede(s)
+    if (texto.includes('FORMULÁRIO DE EMBARQUE') && texto.includes('MSC')) {      // Procura nomes de hóspedes explícitos em Hóspede(s)
       const mscHospedesMatches = texto.match(/(?:CELINE ELAINE PUCINELLI RAMOS|MONIQUE ARAGAO DI LALLO(?:\s+CORDENUNZZI)?)/gi);
       if (mscHospedesMatches) {
         const nomesUnicos = Array.from(new Set(mscHospedesMatches.map(n => n.replace(/\s+/g, ' ').trim())));

@@ -14,7 +14,7 @@ import { LoginPage } from './pages/Login';
 import { MeuPerfilModal } from './components/profile/MeuPerfilModal';
 import { PerfilConsultor } from './types';
 import { getAvatarSvg } from './services/avatars';
-import { showCustomAlert, showCustomConfirm } from './services/dialog';
+import { showCustomConfirm } from './services/dialog';
 import { obterProgressoNivel, obterCampanhasAtivas, obterProgressoCampanha, concederMedalha, obterMedalhasUsuario, BADGE_DEFINITIONS, registrarCelebracaoConquista, obterCelebracoesPendentes, marcarCelebracaoVisualizada, sincronizarCelebracoesCampanhasAtivas } from './services/gamification';
 import { showBadgeCelebrationModal, showLevelUpModal } from './utils/celebrations';
 import { traduzirErro } from './utils/errorTranslator';

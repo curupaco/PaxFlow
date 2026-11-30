@@ -23,8 +23,7 @@ describe('Agregação de Produtos e Junção de Viagens (Regras Financeiras)', (
     destino: 'Paris',
     valorProposta: 5000,
     status: 'EM_ANDAMENTO',
-    consultorId: 'user-001',
-    dataCriacao: '2026-10-01'
+    consultorId: 'user-001'
   };
 
   beforeEach(() => {

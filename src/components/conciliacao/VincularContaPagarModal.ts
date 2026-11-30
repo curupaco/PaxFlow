@@ -1,6 +1,6 @@
 import { ExtratoTransacao, ConciliacaoService } from '../../services/conciliacaoService';
 import { FinContaPagar } from '../../types';
-import { showCustomAlert, showCustomConfirm } from '../../services/dialog';
+import { showCustomAlert } from '../../services/dialog';
 
 export class VincularContaPagarModal {
   private static overlay: HTMLElement | null = null;

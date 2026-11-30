@@ -69,9 +69,9 @@ async function compressImageIfPossible(file: File): Promise<File> {
  */
 export async function uploadDocumentoCliente(
   clienteId: string,
-  nomeCliente: string,
-  emailCliente: string,
-  telefoneCliente: string,
+  _nomeCliente: string,
+  _emailCliente: string,
+  _telefoneCliente: string,
   file: File
 ): Promise<{ success: boolean; googleDriveFolderUrl: string; error?: string; isMock?: boolean }> {
   if (typeof window !== 'undefined' && (window as any).paxflowSandbox) {
@@ -130,7 +130,7 @@ export async function uploadDocumentoCliente(
     const filePath = `${clienteId}/${Date.now()}_${sanitizedFileName}`;
 
     // 5. Executar o upload do arquivo para o Supabase Storage
-    const { data, error: uploadErr } = await supabase.storage
+    const { data: _data, error: uploadErr } = await supabase.storage
       .from('documentos-clientes')
       .upload(filePath, finalFile, {
         cacheControl: '3600',

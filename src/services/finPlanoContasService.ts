@@ -251,13 +251,13 @@ export class FinPlanoContasService {
   public static async excluirContaBancaria(contaId: string): Promise<{ sucesso: boolean; inativada?: boolean; erro?: string }> {
     try {
       // 1. Verificar se há despesas ou títulos vinculados
-      const { count: countContas, error: errContas } = await supabase
+      const { count: countContas, error: _errContas } = await supabase
         .from('fin_contas_pagar')
         .select('id', { count: 'exact', head: true })
         .eq('conta_bancaria_id', contaId);
 
       // 2. Verificar se há remessas vinculadas
-      const { count: countRemessas, error: errRemessas } = await supabase
+      const { count: countRemessas, error: _errRemessas } = await supabase
         .from('fin_remessas')
         .select('id', { count: 'exact', head: true })
         .eq('conta_bancaria_id', contaId);

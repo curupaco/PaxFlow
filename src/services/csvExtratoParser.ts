@@ -395,7 +395,7 @@ export function parseCSVExtrato(conteudo: string): { transacoes: TransacaoOFX[];
     if (dataIso && valorFinal !== null) {
       const tipo: 'CREDITO' | 'DEBITO' = valorFinal >= 0 ? 'CREDITO' : 'DEBITO';
       transacoes.push({
-        id: `extrato-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 6)}`,
+        id: `extrato-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
         data: dataIso,
         descricao: descricao || 'Lançamento bancário',
         documentoRef: docRef,

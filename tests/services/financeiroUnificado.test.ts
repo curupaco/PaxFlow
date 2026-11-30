@@ -141,7 +141,7 @@ describe('Módulo Financeiro Unificado - Testes Subcutâneos de Permissão e Nav
     });
   });
 
-  it('deve desagrupar remessa com tratamento defensivo e resiliência a schema drift 42703', async () => {
+  it('deve falhar de forma transparente (Fail-Fast) ao capturar erro de schema 42703 ao desagrupar remessa', async () => {
     // Setup
     const { FinRemessasService } = await import('../../src/services/finRemessasService');
     const { supabase } = await import('../../src/services/supabase');
@@ -157,14 +157,22 @@ describe('Módulo Financeiro Unificado - Testes Subcutâneos de Permissão e Nav
       if (tabela === 'fin_contas_pagar') {
         return { update: updateMock } as any;
       }
-      return { delete: deleteMock } as any;
+      return {
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'rem-teste-123', status: 'aberta' }, error: null })
+          })
+        }),
+        delete: deleteMock
+      } as any;
     });
 
     // Action
     const res = await FinRemessasService.desagruparRemessa('rem-teste-123');
 
     // Assert
-    expect(res.sucesso).toBe(true);
+    expect(res.sucesso).toBe(false);
+    expect(res.erro).toContain('column remessa_id does not exist');
   });
 
   it('deve persistir e editar categoria do Plano de Contas via FinPlanoContasService', async () => {

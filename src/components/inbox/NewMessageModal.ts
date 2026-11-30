@@ -1,8 +1,6 @@
 import { supabase } from '../../services/supabase';
 import { PerfilConsultor } from '../../types';
-import { showCustomAlert } from '../../services/dialog';
-import { PushSenderService } from '../../services/pushSenderService';
-import { InboxService } from '../../services/inboxService';
+import { showCustomAlert } from '../../services/dialog';import { InboxService } from '../../services/inboxService';
 
 export interface NewMessageModalOptions {
   onSent: () => void;

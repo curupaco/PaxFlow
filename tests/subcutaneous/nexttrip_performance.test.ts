@@ -188,7 +188,7 @@ describe('NextTrip - Testes Subcutâneos de Performance e Otimização', () => {
     ];
 
     const mockOrcamentos: any[] = [];
-    const settings = {};
+    const settings = {} as any;
 
     // Action
     const oportunidades = NextTripEngineService.calculateOpportunities(

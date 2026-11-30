@@ -3,7 +3,7 @@
  * Gera placeholders estruturados e pulsantes para eliminar o salto de layout (CLS) durante o carregamento de dados.
  */
 
-export function renderSkeletonTable(rows: number = 6, cols: number = 6): string {
+export function renderSkeletonTable(rows: number = 6, _cols: number = 6): string {
   return `
     <div class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden animate-pulse">
       <!-- Header Skeleton -->

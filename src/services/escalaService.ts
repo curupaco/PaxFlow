@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { EscalaDiaria, SolicitacaoEscala, BancoFolgasItem, EventoEscalaItem, TurnoConfig } from '../types';
+import { SolicitacaoEscala, BancoFolgasItem, EventoEscalaItem, TurnoConfig } from '../types';
 import { formatarDataBR } from '../utils/messageFormatter';
 import { PushSenderService } from './pushSenderService';
 
@@ -819,7 +819,7 @@ export class EscalaService {
   /**
    * Permite que o consultor solicitante cancele sua própria solicitação se estiver pendente
    */
-  public static async cancelarSolicitacao(solicitacaoId: string, userId: string): Promise<boolean> {
+  public static async cancelarSolicitacao(solicitacaoId: string, _userId: string): Promise<boolean> {
     try {
       const { data: target, error: fetchErr } = await supabase
         .from('escala_solicitacoes')

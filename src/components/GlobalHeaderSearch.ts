@@ -1,6 +1,4 @@
 import { BalcaoService, ResultadoBuscaBalcao } from '../services/balcaoService';
-import { supabase } from '../services/supabase';
-
 export class GlobalHeaderSearch {
   private static instance: GlobalHeaderSearch | null = null;
   private container: HTMLElement | null = null;

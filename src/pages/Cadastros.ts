@@ -1,5 +1,5 @@
 import { supabase, getSessaoAtual } from '../services/supabase';
-import { TipoProduto, CampoAdicional, MetaPeriodo, MetaFaixa, OrigemLead } from '../types';
+import { TipoProduto, CampoAdicional, MetaPeriodo, OrigemLead } from '../types';
 import { showCustomAlert, showCustomConfirm } from '../services/dialog';
 import { MetasService } from '../services/metasService';
 import { BADGE_DEFINITIONS } from '../services/gamification';

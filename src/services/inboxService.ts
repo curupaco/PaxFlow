@@ -931,7 +931,7 @@ export class InboxService {
         contasCriticasFinanceiro,
         campanhasRes,
         settingsRes,
-        parceriasList
+        _parceriasList
       ] = await Promise.all([
         pArchived,
         pProfiles,

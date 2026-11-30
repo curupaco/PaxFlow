@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { Viagem, ViagemDivisao } from '../types';
+import { ViagemDivisao } from '../types';
 
 export interface ValidacaoSomaDivisoesResult {
   valida: boolean;

@@ -178,7 +178,7 @@ export function processarExtratoRecebimentos(
     const cNome = consultoresMap.get(cId) || v.consultor_nome || v.consultorNome || 'Agência';
 
     itens.push({
-      id: p.id || `pag-${Math.random().toString(36).substr(2, 9)}`,
+      id: p.id || `pag-${Math.random().toString(36).slice(2, 11)}`,
       viagemId: v.id,
       viagemCodigoRef: v.codigo_ref || v.codigoRef || '',
       clienteNome: v.cliente?.nome || v.nome_cliente || v.passageiro || 'Cliente não informado',

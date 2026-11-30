@@ -168,7 +168,7 @@ describe('FinRemessasService - Testes Subcutâneos', () => {
     expect(res.erro).toContain('ID da remessa não fornecido');
   });
 
-  it('deve ser resiliente a Schema Drift (42P01 / 42703) ao desagrupar remessa sem quebrar a agência', async () => {
+  it('deve falhar de forma transparente (Fail-Fast) ao capturar erro de banco (42P01 / 42703) ao desagrupar remessa', async () => {
     // Setup
     const remessaId = 'remessa-drift-test';
 
@@ -182,6 +182,11 @@ describe('FinRemessasService - Testes Subcutâneos', () => {
       }
       if (tabela === 'fin_remessas') {
         return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { id: remessaId, status: 'aberta' }, error: null })
+            })
+          }),
           delete: vi.fn().mockReturnValue({
             eq: vi.fn().mockResolvedValue({ error: { code: '42P01', message: 'relation fin_remessas does not exist' } })
           })
@@ -194,7 +199,8 @@ describe('FinRemessasService - Testes Subcutâneos', () => {
     const res = await FinRemessasService.desagruparRemessa(remessaId);
 
     // Assert
-    expect(res.sucesso).toBe(true);
+    expect(res.sucesso).toBe(false);
+    expect(res.erro).toContain('column remessa_id does not exist');
   });
 
   it('deve bloquear baixa consolidada da remessa quando contaBancariaId não for informado', async () => {
@@ -266,6 +272,49 @@ describe('FinRemessasService - Testes Subcutâneos', () => {
     expect(payloadsContas).toHaveLength(2);
     expect(payloadsContas[0].conta_bancaria_id).toBe('banco-nubank-pj');
     expect(payloadsContas[1].conta_bancaria_id).toBe('banco-nubank-pj');
+  });
+
+  it('deve bloquear reverterBaixaRemessa quando o operador não for admin (RBAC)', async () => {
+    // Setup
+    const paramsConsultor = {
+      remessaId: 'remessa-uuid-123',
+      usuarioId: 'user-consultor-1',
+      usuarioRole: 'financeiro',
+      usuarioNome: 'Operador Financeiro'
+    };
+
+    // Action
+    const res = await FinRemessasService.reverterBaixaRemessa(paramsConsultor);
+
+    // Assert
+    expect(res.sucesso).toBe(false);
+    expect(res.erro).toContain('Apenas administradores');
+  });
+
+  it('deve bloquear desagruparRemessa quando a remessa já estiver com status paga', async () => {
+    // Setup
+    (supabase.from as any).mockImplementation((tabela: string) => {
+      if (tabela === 'fin_remessas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'remessa-paga-1', status: 'paga' },
+                error: null
+              })
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action
+    const res = await FinRemessasService.desagruparRemessa('remessa-paga-1');
+
+    // Assert
+    expect(res.sucesso).toBe(false);
+    expect(res.erro).toContain('Não é permitido desagrupar uma remessa já paga');
   });
 });
 

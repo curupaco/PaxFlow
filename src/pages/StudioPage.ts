@@ -5,7 +5,7 @@ import { StudioGaleriaService, FotoAgencia } from '../services/studioGaleriaServ
 import { StudioPdfGenerator } from '../components/studio/StudioPdfGenerator';
 import { supabase } from '../services/supabase';
 import { getAvatarSvg } from '../services/avatars';
-import { StudioProposta, StudioDiaItinerario, StudioItemItinerario } from '../types';
+import { StudioProposta, StudioItemItinerario } from '../types';
 import {
   formatBrDateToIso,
   formatIsoDateToBr,

@@ -31,7 +31,7 @@ describe('Subcutaneous: Relatórios - Navegação Responsiva e Seletor Mobile', 
 
   it('deve ocultar a mini-bar desktop no mobile aplicando classe hidden lg:flex', () => {
     // Setup
-    const params: RelatoriosShellParams = {
+    const params: any = {
       filtros: {
         dataInicio: '2026-01-01',
         dataFim: '2026-12-31',
@@ -53,7 +53,7 @@ describe('Subcutaneous: Relatórios - Navegação Responsiva e Seletor Mobile', 
 
   it('deve ocultar a sidebar expandida desktop no mobile aplicando classe hidden lg:flex', () => {
     // Setup
-    const params: RelatoriosShellParams = {
+    const params: any = {
       filtros: {
         dataInicio: '2026-01-01',
         dataFim: '2026-12-31',

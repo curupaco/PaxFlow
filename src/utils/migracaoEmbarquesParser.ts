@@ -125,7 +125,7 @@ export function parseTelefones(rawTelefones?: string | null): { principal: strin
  */
 export function calcularStatusViagem(
   dataIdaStr: string,
-  dataVoltaStr: string,
+  _dataVoltaStr: string,
   dataReferencia: Date = new Date('2026-09-09')
 ): 'pre_embarque' | 'pos_venda' {
   const [anoIda, mesIda, diaIda] = dataIdaStr.split('-').map(Number);

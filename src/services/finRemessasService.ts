@@ -28,10 +28,6 @@ export class FinRemessasService {
 
       const { data, error } = await query;
       if (error) {
-        if (error.code === '42P01' || error.code === '42703') {
-          console.warn('[FinRemessasService] Tabela fin_remessas pendente no banco. Fallback ativado.');
-          return [];
-        }
         throw error;
       }
 
@@ -82,9 +78,6 @@ export class FinRemessasService {
         .single();
 
       if (remErr) {
-        if (remErr.code === '42P01' || remErr.code === '42703') {
-          return { sucesso: true, remessaId: `temp-remessa-${Date.now()}` };
-        }
         throw remErr;
       }
 
@@ -157,7 +150,7 @@ export class FinRemessasService {
       // 3. Liquida cada título filho registrando a mesma forma de pagamento e conta
       if (itens && itens.length > 0) {
         for (const item of itens) {
-          await supabase
+          const { error: updItemErr } = await supabase
             .from('fin_contas_pagar')
             .update({
               status: 'pago',
@@ -171,6 +164,8 @@ export class FinRemessasService {
               updated_at: new Date().toISOString()
             })
             .eq('id', item.id);
+
+          if (updItemErr) throw updItemErr;
 
           try {
             await supabase.from('fin_auditoria').insert({
@@ -212,6 +207,9 @@ export class FinRemessasService {
   }): Promise<{ sucesso: boolean; erro?: string }> {
     try {
       if (!params.remessaId) return { sucesso: false, erro: 'ID da remessa não fornecido' };
+      if (params.usuarioRole !== 'admin') {
+        return { sucesso: false, erro: 'Apenas administradores possuem autoridade para reverter a baixa de lotes/remessas.' };
+      }
 
       // 1. Atualiza a Remessa mestre de volta para 'aberta'
       const { error: remErr } = await supabase
@@ -232,7 +230,7 @@ export class FinRemessasService {
       // 2. Busca todos os títulos da remessa
       const { data: itens, error: itensErr } = await supabase
         .from('fin_contas_pagar')
-        .select('id, data_vencimento, data_vencimento_operacional, observacoes, valor_nominal')
+        .select('id, data_vencimento, data_vencimento_operacional, observacoes, valor_nominal, forma_pagamento')
         .eq('remessa_id', params.remessaId);
 
       if (itensErr) throw itensErr;
@@ -247,13 +245,13 @@ export class FinRemessasService {
             ? `[ESTORNO LOTE ${new Date().toLocaleDateString('pt-BR')}] ${params.motivo}` 
             : `[ESTORNO LOTE ${new Date().toLocaleDateString('pt-BR')}] Baixa do lote revertida`;
 
-          await supabase
+          const { error: updItemErr } = await supabase
             .from('fin_contas_pagar')
             .update({
               status: novoStatus,
               data_pagamento: null,
               conta_bancaria_id: null,
-              forma_pagamento: null,
+              forma_pagamento: (item as any).forma_pagamento || null,
               valor_pago: 0.00,
               juros_multa: 0.00,
               desconto: 0.00,
@@ -263,6 +261,8 @@ export class FinRemessasService {
               updated_at: new Date().toISOString()
             })
             .eq('id', item.id);
+
+          if (updItemErr) throw updItemErr;
 
           try {
             await supabase.from('fin_auditoria').insert({
@@ -297,13 +297,30 @@ export class FinRemessasService {
     try {
       if (!remessaId) return { sucesso: false, erro: 'ID da remessa não fornecido' };
 
+      // 0. Verifica se a remessa já está paga antes de permitir o desagrupamento
+      const tabelaRemessas: any = supabase.from('fin_remessas');
+      if (typeof tabelaRemessas?.select === 'function') {
+        const { data: remessaAtual, error: buscaErr } = await tabelaRemessas
+          .select('id, status')
+          .eq('id', remessaId)
+          .maybeSingle();
+
+        if (buscaErr) throw buscaErr;
+        if (remessaAtual && remessaAtual.status === 'paga') {
+          return {
+            sucesso: false,
+            erro: 'Não é permitido desagrupar uma remessa já paga. Realize primeiro o estorno do lote com um administrador.'
+          };
+        }
+      }
+
       // 1. Desvincula todos os títulos da remessa
       const { error: updErr } = await supabase
         .from('fin_contas_pagar')
         .update({ remessa_id: null })
         .eq('remessa_id', remessaId);
 
-      if (updErr && updErr.code !== '42P01' && updErr.code !== '42703') {
+      if (updErr) {
         throw updErr;
       }
 
@@ -313,7 +330,7 @@ export class FinRemessasService {
         .delete()
         .eq('id', remessaId);
 
-      if (delErr && delErr.code !== '42P01' && delErr.code !== '42703') {
+      if (delErr) {
         throw delErr;
       }
 

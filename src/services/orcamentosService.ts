@@ -25,7 +25,7 @@ export class OrcamentosService {
    */
   static async loadOrcamentos(
     user: any,
-    perfil: PerfilConsultor | null,
+    _perfil: PerfilConsultor | null,
     options?: { incluirTodosConcluidos?: boolean }
   ): Promise<Orcamento[]> {
     if (!user) return [];
@@ -530,7 +530,7 @@ export class OrcamentosService {
       prodCodigoReserva,
       prodDataServico,
       viagemId,
-      existingTripValorTotal,
+      existingTripValorTotal: _existingTripValorTotal,
       existingTripDataIda
     } = options;
 

@@ -139,6 +139,7 @@ describe('Módulo Financeiro: Lotes de Remessa, Fornecedores e Fechamento', () =
     const resultado = await FinRemessasService.reverterBaixaRemessa({
       remessaId: mockRemessaId,
       usuarioId: 'usr-admin',
+      usuarioRole: 'admin',
       usuarioNome: 'Admin PaxFlow'
     });
 

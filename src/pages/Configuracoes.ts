@@ -3,7 +3,7 @@ import { PerfilConsultor, GlobalSettings } from '../types';
 import { getAvatarSvg, AVATAR_OPTIONS, mesclarAvataresLocais, salvarAvatarLocal } from '../services/avatars';
 
 import { renderEmailInputHTML, setupFormValidation } from '../utils/masks';
-import { showCustomAlert, showCustomConfirm } from '../services/dialog';
+import { showCustomAlert } from '../services/dialog';
 import { parseCSV, batchInsertOrcamentos, formatBrDateToYmd, parseBrFloat } from '../services/csvImporter';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { podeAcessarFinanceiro } from '../utils/permissaoFinanceiro';
@@ -702,7 +702,7 @@ export class ConfiguracoesPage {
       btn.innerHTML = `<span class="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin inline-block align-middle mr-1.5 font-black"></span> Testando...`;
       
       try {
-        const { data, error } = await supabase.storage.from('documentos-clientes').list('', { limit: 1 });
+        const { data: _data, error } = await supabase.storage.from('documentos-clientes').list('', { limit: 1 });
         
         if (error) {
           throw error;

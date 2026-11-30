@@ -178,7 +178,7 @@ describe('Ciclo de Vida Operacional - Status Em Viagem e Transições Temporais'
       advTags: [],
       sortField: 'data_financeiro',
       sortDirection: 'desc'
-    });
+    } as any);
 
     // Assert
     expect(resultado.counts.em_viagem).toBe(2);

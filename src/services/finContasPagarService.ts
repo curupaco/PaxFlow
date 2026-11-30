@@ -111,6 +111,64 @@ export class FinContasPagarService {
   }
 
   /**
+   * Calcula uma data YYYY-MM-DD segura ao avançar meses, limitando o dia ao último dia válido do mês alvo
+   * (evita que vencimentos nos dias 29, 30 ou 31 transbordem para o mês seguinte em Fevereiro ou meses de 30 dias).
+   */
+  public static calcularDataMesSeguinteSegura(anoBase: number, mesAlvo1Based: number, diaDesejado: number): string {
+    const refMes = new Date(Date.UTC(anoBase, mesAlvo1Based - 1, 1, 12, 0, 0));
+    const anoReal = refMes.getUTCFullYear();
+    const mesReal = refMes.getUTCMonth() + 1;
+    const ultimoDiaDoMes = new Date(Date.UTC(anoReal, mesReal, 0)).getUTCDate();
+    const diaFinal = Math.min(diaDesejado, ultimoDiaDoMes);
+    return `${anoReal}-${String(mesReal).padStart(2, '0')}-${String(diaFinal).padStart(2, '0')}`;
+  }
+
+  /**
+   * Avalia o status financeiro/operacional da Viagem vinculada a uma conta a pagar (Trava Anti-Furo de Caixa).
+   */
+  public static avaliarAlertaViagemVinculada(conta: FinContaPagar): {
+    nivel: 'bloqueio' | 'atencao' | 'ok';
+    rotulo: string;
+    destino: string;
+    localizador?: string;
+  } | null {
+    const v = conta.viagem;
+    if (!v && !conta.viagem_id) return null;
+    if (!v) {
+      return {
+        nivel: 'atencao',
+        rotulo: '✈️ Viagem Vinculada',
+        destino: `#${conta.viagem_id!.slice(0, 8)}`
+      };
+    }
+
+    const destino = v.destino || 'Viagem';
+    const localizador = v.codigo_localizador;
+    if (v.status === 'cancelada' || v.status === 'reembolso_solicitado') {
+      return {
+        nivel: 'bloqueio',
+        rotulo: '🚨 Viagem Cancelada/Reembolso',
+        destino,
+        localizador
+      };
+    }
+    if (!v.data_financeiro) {
+      return {
+        nivel: 'atencao',
+        rotulo: '⚠️ Fin. Viagem Pendente',
+        destino,
+        localizador
+      };
+    }
+    return {
+      nivel: 'ok',
+      rotulo: '✈️ Viagem Quitada',
+      destino,
+      localizador
+    };
+  }
+
+  /**
    * Lista todas as contas em atraso históricas (independente do mês selecionado)
    */
   public static async listarContasAtrasadasHistoricas(): Promise<FinContaPagar[]> {
@@ -220,17 +278,13 @@ export class FinContasPagarService {
       if (filtros.buscaFavorecido && filtros.buscaFavorecido.trim() !== '') {
         query = query.ilike('favorecido', `%${filtros.buscaFavorecido.trim()}%`);
       }
-      if (filtros.buscaGeral && filtros.buscaGeral.trim() !== '') {
+      if (filtros.buscaGeral && filtros.buscaGeral.trim() !== '' && !aplicouOrDeDatasNoQuery) {
         const termo = filtros.buscaGeral.trim();
         query = query.or(`favorecido.ilike.%${termo}%,descricao.ilike.%${termo}%,observacoes.ilike.%${termo}%`);
       }
 
       const { data, error } = await query.order('data_vencimento', { ascending: true });
       if (error) {
-        if (error.code === '42P01' || error.code === '42703') {
-          console.warn('[FinContasPagarService] Tabela fin_contas_pagar pendente. Retornando vazio com fallback seguro.');
-          return [];
-        }
         throw error;
       }
 
@@ -272,6 +326,15 @@ export class FinContasPagarService {
         });
       }
 
+      if (aplicouOrDeDatasNoQuery && filtros.buscaGeral && filtros.buscaGeral.trim() !== '') {
+        const termoLower = filtros.buscaGeral.trim().toLowerCase();
+        filtradas = filtradas.filter(c =>
+          (c.favorecido || '').toLowerCase().includes(termoLower) ||
+          (c.descricao || '').toLowerCase().includes(termoLower) ||
+          (c.observacoes || '').toLowerCase().includes(termoLower)
+        );
+      }
+
       // Filtro por Natureza do Lançamento
       if (filtros.naturezaLancamento && filtros.naturezaLancamento !== 'todos') {
         filtradas = filtradas.filter(c => {
@@ -294,6 +357,26 @@ export class FinContasPagarService {
         });
       }
 
+      // Enriquecimento opcional das viagens vinculadas (viagem_id) para alerta de repasse vs. recebimento
+      const viagensIds = [...new Set(filtradas.filter(c => c.viagem_id && !c.viagem).map(c => c.viagem_id!))];
+      if (viagensIds.length > 0) {
+        try {
+          const tbViagens: any = supabase.from('viagens');
+          if (tbViagens && typeof tbViagens.select === 'function') {
+            const selViagens = tbViagens.select('id, destino, status, codigo_localizador, data_financeiro, processo_conferido');
+            if (selViagens && typeof selViagens.in === 'function') {
+              const { data: vData } = await selViagens.in('id', viagensIds);
+              if (Array.isArray(vData) && vData.length > 0) {
+                const mapaViagens = new Map(vData.map((v: any) => [v.id, v]));
+                filtradas = filtradas.map(c => (c.viagem_id && mapaViagens.has(c.viagem_id)) ? { ...c, viagem: mapaViagens.get(c.viagem_id) } : c);
+              }
+            }
+          }
+        } catch {
+          // Mantém listagem caso a consulta auxiliar não esteja disponível no contexto
+        }
+      }
+
       return filtradas;
     } catch (err) {
       console.error('[FinContasPagarService] Erro ao listar contas a pagar:', err);
@@ -314,9 +397,6 @@ export class FinContasPagarService {
         .in('status', ['pendente', 'atrasado']);
 
       if (error) {
-        if (error.code === '42P01' || error.code === '42703') {
-          return { totalAtrasadas: 0, qtdAtrasadas: 0 };
-        }
         throw error;
       }
 
@@ -391,8 +471,7 @@ export class FinContasPagarService {
       } else if (dados.tipoLancamento === 'parcelado') {
         const total = dados.totalParcelas && dados.totalParcelas > 1 ? dados.totalParcelas : 2;
         for (let p = 1; p <= total; p++) {
-          const dt = new Date(Date.UTC(anoBase, (mesBase - 1) + (p - 1), diaBase, 12, 0, 0));
-          const vencIso = dt.toISOString().split('T')[0];
+          const vencIso = this.calcularDataMesSeguinteSegura(anoBase, mesBase + (p - 1), diaBase);
           const vencOp = this.calcularVencimentoOperacional(vencIso, dados.categoriaNome, dados.descricao);
 
           inserts.push({
@@ -421,8 +500,7 @@ export class FinContasPagarService {
         let mes = mesBase;
         let parcelaNum = 1;
         while (mes <= 12) {
-          const dt = new Date(Date.UTC(anoBase, mes - 1, diaBase, 12, 0, 0));
-          const vencIso = dt.toISOString().split('T')[0];
+          const vencIso = this.calcularDataMesSeguinteSegura(anoBase, mes, diaBase);
           const vencOp = this.calcularVencimentoOperacional(vencIso, dados.categoriaNome, dados.descricao);
 
           inserts.push({
@@ -455,10 +533,6 @@ export class FinContasPagarService {
         .select('id');
 
       if (error) {
-        if (error.code === '42P01' || error.code === '42703') {
-          console.warn('[FinContasPagarService] Fallback Zero-Break: tabela fin_contas_pagar pendente.');
-          return { sucesso: true, ids: inserts.map((_, i) => `temp-conta-${i}`) };
-        }
         throw error;
       }
 
@@ -501,9 +575,6 @@ export class FinContasPagarService {
         .maybeSingle();
 
       if (fetchErr) {
-        if (fetchErr.code === '42P01' || fetchErr.code === '42703') {
-          return { sucesso: true, afetadas: 1 };
-        }
         throw fetchErr;
       }
 
@@ -573,8 +644,7 @@ export class FinContasPagarService {
           let mes = mesBase + 1;
           let pNum = 2;
           while (mes <= 12) {
-            const dt = new Date(Date.UTC(anoBase, mes - 1, diaBase, 12, 0, 0));
-            const vencIso = dt.toISOString().split('T')[0];
+            const vencIso = this.calcularDataMesSeguinteSegura(anoBase, mes, diaBase);
             const vencOp = this.calcularVencimentoOperacional(vencIso, params.categoriaNome, camposBaseUpdate.descricao);
 
             insertsFuturos.push({
@@ -620,8 +690,7 @@ export class FinContasPagarService {
 
           const insertsFuturos: any[] = [];
           for (let p = 2; p <= totalParcelas; p++) {
-            const dt = new Date(Date.UTC(anoBase, (mesBase - 1) + (p - 1), diaBase, 12, 0, 0));
-            const vencIso = dt.toISOString().split('T')[0];
+            const vencIso = this.calcularDataMesSeguinteSegura(anoBase, mesBase + (p - 1), diaBase);
             const descParcela = `${descBase ? descBase + ' ' : ''}(${p}/${totalParcelas})`.trim();
             const vencOp = this.calcularVencimentoOperacional(vencIso, params.categoriaNome, descParcela);
 
@@ -806,9 +875,6 @@ export class FinContasPagarService {
         .single();
 
       if (buscaErr) {
-        if (buscaErr.code === '42P01' || buscaErr.code === '42703') {
-          return { sucesso: true };
-        }
         throw buscaErr;
       }
 
@@ -876,8 +942,11 @@ export class FinContasPagarService {
             tipo_custo_id: conta.tipo_custo_id,
             categoria_id: conta.categoria_id,
             subcategoria_id: conta.subcategoria_id,
-            conta_bancaria_id: conta.conta_bancaria_id,
+            conta_bancaria_id: contaBancariaFinal || conta.conta_bancaria_id,
             viagem_id: conta.viagem_id,
+            ...((conta as any).fornecedor_id ? { fornecedor_id: (conta as any).fornecedor_id } : {}),
+            contrato_recorrente_id: conta.contrato_recorrente_id || null,
+            forma_pagamento: params.formaPagamento || conta.forma_pagamento || null,
             favorecido: conta.favorecido,
             descricao: `[SALDO RESIDUAL] ${conta.descricao || 'Conta'}`,
             valor_nominal: saldoRestante,
@@ -1290,10 +1359,7 @@ export class FinContasPagarService {
         .eq('conta_id', contaId)
         .order('created_at', { ascending: false });
 
-      if (error) {
-        if (error.code === '42P01') return [];
-        throw error;
-      }
+      if (error) throw error;
       return data || [];
     } catch {
       return [];
@@ -1328,21 +1394,9 @@ export class FinContasPagarService {
         .order('data_vencimento', { ascending: true });
 
       if (resPrincipal.error) {
-        // Fallback defensivo Zero-Break: se houver erro de relação PostgREST (400, 42P01, 42703), consulta direta
-        const fallbackRes = await supabase
-          .from('fin_contas_pagar')
-          .select('*')
-          .in('status', ['pendente', 'parcial', 'atrasado'])
-          .lte('data_vencimento', limiteIso)
-          .order('data_vencimento', { ascending: true });
-
-        if (fallbackRes.error) {
-          return [];
-        }
-        contasRaw = fallbackRes.data || [];
-      } else {
-        contasRaw = resPrincipal.data || [];
+        throw resPrincipal.error;
       }
+      contasRaw = resPrincipal.data || [];
 
       const contasMapeadas: FinContaPagar[] = contasRaw.map(conta => {
         const vencOperacional = conta.data_vencimento_operacional || this.calcularVencimentoOperacional(

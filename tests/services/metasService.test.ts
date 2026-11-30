@@ -71,8 +71,8 @@ describe('MetasService - Testes Subcutâneos', () => {
     expect(resultado).toHaveLength(1);
     expect(resultado[0].id).toBe('p-1');
     expect(resultado[0].faixas).toHaveLength(2);
-    expect(resultado[0].faixas[0].nome).toBe('Bronze');
-    expect(resultado[0].faixas[1].valor_minimo).toBe(50000);
+    expect(resultado[0].faixas?.[0].nome).toBe('Bronze');
+    expect(resultado[0].faixas?.[1].valor_minimo).toBe(50000);
   });
 
   it('deve cadastrar novo período de metas persistindo faixas associadas', async () => {

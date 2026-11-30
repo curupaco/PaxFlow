@@ -1146,11 +1146,20 @@ export interface FinContaPagar {
   created_at?: string;
   updated_at?: string;
   // Joins opcionais
+  fornecedor_id?: string;
   tipo_custo?: FinTipoCusto;
   categoria?: FinCategoria;
   subcategoria?: FinSubcategoria;
   conta_bancaria?: FinContaBancaria;
   remessa?: FinRemessa;
+  viagem?: {
+    id: string;
+    destino?: string;
+    status?: string;
+    codigo_localizador?: string;
+    data_financeiro?: string | null;
+    processo_conferido?: boolean;
+  };
 }
 
 export interface FinAuditoria {

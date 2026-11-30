@@ -66,7 +66,7 @@ export function parseTextoExtratoBancario(texto: string): { transacoes: Transaca
 
           const tipo: 'CREDITO' | 'DEBITO' = valorFinal >= 0 ? 'CREDITO' : 'DEBITO';
           transacoes.push({
-            id: `pdf-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 6)}`,
+            id: `pdf-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
             data: dataIso,
             descricao: desc || 'Lançamento bancário',
             documentoRef: doc,
@@ -93,7 +93,7 @@ export function parseTextoExtratoBancario(texto: string): { transacoes: Transaca
         if (valorFinal !== null && !/^(saldo|total)/i.test(desc)) {
           const tipo: 'CREDITO' | 'DEBITO' = valorFinal >= 0 ? 'CREDITO' : 'DEBITO';
           transacoes.push({
-            id: `pdf-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 6)}`,
+            id: `pdf-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
             data: dataSecaoAtual,
             descricao: desc || 'Lançamento bancário',
             documentoRef: '',

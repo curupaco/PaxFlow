@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { FinPlanoContasService, CATEGORIAS_FALLBACK, TIPOS_CUSTO_FALLBACK } from '../../src/services/finPlanoContasService';
+import { FinPlanoContasService } from '../../src/services/finPlanoContasService';
 import { supabase } from '../../src/services/supabase';
 
 vi.mock('../../src/services/supabase', () => ({

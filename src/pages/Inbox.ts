@@ -1,15 +1,12 @@
-import { supabase, getSessaoAtual, logoutConsultor } from '../services/supabase';
-import { PerfilConsultor, Lembrete, Orcamento, Cliente, AlertItem, BancoFolgasItem, EventoEscalaItem, SolicitacaoEscala, FeriadoPlantaoInfo } from '../types';
-import { getAvatarSvg } from '../services/avatars';
-import { showCustomConfirm, showCustomAlert } from '../services/dialog';
+import { supabase, getSessaoAtual } from '../services/supabase';
+import { PerfilConsultor, AlertItem } from '../types';
 import { InboxService } from '../services/inboxService';
-import { EscalaService, TURNO_PRESETS, isSameConsultantName } from '../services/escalaService';
+import { EscalaService } from '../services/escalaService';
 import { EmailReaderModal } from '../components/inbox/EmailReaderModal';
 import { NewMessageModal } from '../components/inbox/NewMessageModal';
 import { EscalaView } from '../components/inbox/EscalaView';
 import { CalendarView } from '../components/inbox/CalendarView';
 import { AlertsFeed } from '../components/inbox/AlertsFeed';
-import { formatarDataBR } from '../utils/messageFormatter';
 import './Inbox.css';
 
 

@@ -1,5 +1,5 @@
 import { supabase } from '../../services/supabase';
-import { PerfilConsultor, BancoFolgasItem, EventoEscalaItem, FeriadoPlantaoInfo, SolicitacaoEscala } from '../../types';
+import { PerfilConsultor, BancoFolgasItem, EventoEscalaItem, FeriadoPlantaoInfo } from '../../types';
 import { EscalaService, TURNO_PRESETS, isSameConsultantName } from '../../services/escalaService';
 import { showCustomConfirm, showCustomAlert } from '../../services/dialog';
 import { formatarDataBR } from '../../utils/messageFormatter';

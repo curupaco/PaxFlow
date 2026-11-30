@@ -1,17 +1,14 @@
 import { supabase, getSessaoAtual } from '../services/supabase';
-import { PerfilConsultor, Reembolso } from '../types';
+import { PerfilConsultor } from '../types';
 import { showCustomConfirm } from '../services/dialog';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { highlightMatch, debounce } from '../utils/textHelper';
 import { 
   formatStatusTratativa, 
-  STATUS_TRATATIVA_DEFINITIONS, 
   calculateSaldoReembolso,
   prepareReembolsoStatusPayload,
   filterReembolsosByTerm 
-} from '../controllers/reembolsosController';
-import { renderCurrencyInputHTML, parseDoubleBr, formatCurrencyValue, setupFormValidation } from '../utils/masks';
-import { ReembolsosService, ViagemOrfaReembolso } from '../services/reembolsosService';
+} from '../controllers/reembolsosController';import { ReembolsosService, ViagemOrfaReembolso } from '../services/reembolsosService';
 import { SolicitarReembolsoModal } from '../components/reembolsos/SolicitarReembolsoModal';
 import { EditarReembolsoModal } from '../components/reembolsos/EditarReembolsoModal';
 

@@ -340,7 +340,7 @@ export class RelatoriosFinanceiroView {
   // ==========================================
   // VIEW: 8. AUDITORIA OPERACIONAL E RECEBIMENTOS
   // ==========================================
-  public static renderAuditoria(data: any, ctx: RelatoriosFinanceiroContext): string {
+  public static renderAuditoria(data: any, _ctx: RelatoriosFinanceiroContext): string {
     const viagensAtivas = data.viagens.filter((v: any) => v.status !== 'cancelada');
     
     // Subtrair pagamentos de desconto/prejuízo do faturamento comercial bruto

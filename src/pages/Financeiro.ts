@@ -1,16 +1,14 @@
-import { supabase, getSessaoAtual } from '../services/supabase';
+import { getSessaoAtual } from '../services/supabase';
 import { 
   PerfilConsultor, 
   FinContaPagar, 
   FinRemessa, 
   FinTipoCusto, 
   FinCategoria, 
-  FinSubcategoria, 
   FinContaBancaria,
   FinFornecedor,
   FinFiltrosContas,
-  FinResumoLiquidez,
-  FinPrevistoVsRealizadoItem
+  FinResumoLiquidez
 } from '../types';
 import { FinContasPagarService } from '../services/finContasPagarService';
 import { FinPlanoContasService } from '../services/finPlanoContasService';
@@ -39,7 +37,6 @@ export class FinanceiroPage {
   private fornecedores: FinFornecedor[] = [];
   private tiposCusto: FinTipoCusto[] = [];
   private categorias: FinCategoria[] = [];
-  private subcategorias: FinSubcategoria[] = [];
   private contasBancarias: FinContaBancaria[] = [];
 
   // Modo de visualização de agrupamento em Contas a Pagar
@@ -307,19 +304,6 @@ export class FinanceiroPage {
 
     const cfg = configCabecalho[this.activeTab] || configCabecalho.contas;
 
-    // Métricas para Scorecards de Remessas
-    const totalRemessasAbertas = this.remessas
-      .filter(r => r.status !== 'paga')
-      .reduce((acc, r) => acc + Number(r.valor_total || 0), 0);
-    const qtdRemessasAbertas = this.remessas.filter(r => r.status !== 'paga').length;
-    const totalRemessasPagas = this.remessas
-      .filter(r => r.status === 'paga')
-      .reduce((acc, r) => acc + Number(r.valor_total || 0), 0);
-    const qtdRemessasPagas = this.remessas.filter(r => r.status === 'paga').length;
-    const mediaPorRemessa = this.remessas.length > 0
-      ? (totalRemessasAbertas + totalRemessasPagas) / this.remessas.length
-      : 0;
-
     this.container.innerHTML = `
       <div class="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto animate-fade-in">
         <!-- Cabeçalho Dinâmico Unificado com Breadcrumbs -->
@@ -478,7 +462,6 @@ export class FinanceiroPage {
     };
 
     const contasAvulsas = this.contas.filter(c => !c.remessa_id);
-    const contasAgrupadas = this.contas.filter(c => !!c.remessa_id);
     const contasParaExibir = this.filtroAgrupamento === 'avulsos' 
       ? contasAvulsas 
       : this.contas;
@@ -631,18 +614,6 @@ export class FinanceiroPage {
     const isAdmin = this.perfil?.role === 'admin';
 
     // Métricas para Scorecards de Remessas
-    const totalRemessasAbertas = this.remessas
-      .filter(r => r.status !== 'paga')
-      .reduce((acc, r) => acc + Number(r.valor_total || 0), 0);
-    const qtdRemessasAbertas = this.remessas.filter(r => r.status !== 'paga').length;
-    const totalRemessasPagas = this.remessas
-      .filter(r => r.status === 'paga')
-      .reduce((acc, r) => acc + Number(r.valor_total || 0), 0);
-    const qtdRemessasPagas = this.remessas.filter(r => r.status === 'paga').length;
-    const mediaPorRemessa = this.remessas.length > 0
-      ? (totalRemessasAbertas + totalRemessasPagas) / this.remessas.length
-      : 0;
-
     return `
       <div class="space-y-4">
         <!-- Barra de Filtros Unificada com Alternador de Agrupamento -->
@@ -650,16 +621,16 @@ export class FinanceiroPage {
           <!-- Topo dos Filtros: Alternador de Visão de Agrupamento & Ações Rápidas -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div class="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-2xl w-full sm:w-fit overflow-x-auto">
-              <button data-modo="todos" class="btn-filtro-agrupamento flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${this.filtroAgrupamento === 'todos' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'}">
+              <button data-modo="todos" class="btn-filtro-agrupamento flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${this.filtroAgrupamento === 'todos' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'}">
                 <span>📋</span> Todos (${this.contas.length})
               </button>
-              <button data-modo="avulsos" class="btn-filtro-agrupamento flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${this.filtroAgrupamento === 'avulsos' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'}">
+              <button data-modo="avulsos" class="btn-filtro-agrupamento flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${this.filtroAgrupamento === 'avulsos' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'}">
                 <span>📄</span> Apenas Avulsos (${contasAvulsas.length})
               </button>
             </div>
 
             <div class="flex items-center gap-2 self-end sm:self-auto flex-wrap">
-              <button type="button" id="btn-abrir-filtros-avancados" class="h-[42px] px-3.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border shadow-xs ${
+              <button type="button" id="btn-abrir-filtros-avancados" class="h-[42px] px-3.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border shadow-sm ${
                 qtdFiltrosAvancados > 0 
                   ? 'bg-indigo-50 border-indigo-300 dark:bg-indigo-950/60 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-black ring-1 ring-indigo-500/30' 
                   : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
@@ -684,7 +655,7 @@ export class FinanceiroPage {
           <!-- Campos de Filtro (Mês, Status, Tipo, Categoria, Busca) -->
           <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
             <div class="relative" id="container-filtro-meses">
-              <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
+              <label class="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
                 <span>Meses de Referência</span>
                 ${this.filtros.status === 'atrasado' ? '<span class="text-rose-500 font-extrabold lowercase text-[9px]">(histórico global)</span>' : ''}
               </label>
@@ -993,14 +964,14 @@ export class FinanceiroPage {
                         <td class="py-2.5 px-2 w-28 text-center whitespace-nowrap">
                           <div class="flex items-center justify-center gap-1">
                             ${rem.status !== "paga" ? `
-                              <button data-remessa-id="${rem.id}" class="btn-abrir-baixa-remessa px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-xs flex items-center gap-1" title="Liquidar pagamento do lote (escolher banco e forma)">
+                              <button data-remessa-id="${rem.id}" class="btn-abrir-baixa-remessa px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-sm flex items-center gap-1" title="Liquidar pagamento do lote (escolher banco e forma)">
                                 💳 Pagar
                               </button>
                               <button data-remessa-id="${rem.id}" class="btn-desagrupar-remessa px-1.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 rounded-lg font-bold text-[10px] transition cursor-pointer" title="Desfazer lote e devolver contas">
                                 Desfazer
                               </button>
                             ` : `
-                              <button data-remessa-id="${rem.id}" class="btn-reverter-remessa px-2 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-xs flex items-center gap-1" title="Reverter baixa do lote inteiro (retornar todos os itens para pendente)">
+                              <button data-remessa-id="${rem.id}" class="btn-reverter-remessa px-2 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-sm flex items-center gap-1" title="Reverter baixa do lote inteiro (retornar todos os itens para pendente)">
                                 ↩ Reverter
                               </button>
                               ${rem.comprovante_url ? `
@@ -1079,13 +1050,26 @@ export class FinanceiroPage {
                     const diffDias = Math.round(diffTime / (1000 * 60 * 60 * 24));
                     if (diffDias < 0) {
                       const atraso = Math.abs(diffDias);
-                      chipVencimento = `<span class="mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1 shadow-2xs">🔴 ${atraso}d em atraso</span>`;
+                      chipVencimento = `<span class="mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1 shadow-sm">🔴 ${atraso}d em atraso</span>`;
                     } else if (diffDias === 0) {
-                      chipVencimento = `<span class="mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 inline-flex items-center gap-1 animate-pulse shadow-2xs">🚨 Vence Hoje</span>`;
+                      chipVencimento = `<span class="mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 inline-flex items-center gap-1 animate-pulse shadow-sm">🚨 Vence Hoje</span>`;
                     } else if (diffDias <= 3) {
-                      chipVencimento = `<span class="mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40 inline-flex items-center gap-1">⏳ Vence em ${diffDias}d</span>`;
+                      chipVencimento = `<span class="mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40 inline-flex items-center gap-1">⏳ Vence em ${diffDias}d</span>`;
                     }
                   }
+
+                  const alertaViagem = FinContasPagarService.avaliarAlertaViagemVinculada(c);
+                  const badgeViagemHtml = alertaViagem ? `
+                    <span class="mt-1 px-1.5 py-0.5 rounded-md text-[9px] font-extrabold inline-flex items-center gap-1 border ${
+                      alertaViagem.nivel === 'bloqueio'
+                        ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800 animate-pulse'
+                        : alertaViagem.nivel === 'atencao'
+                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    }" title="Status da Viagem vinculada a este título">
+                      ${this.escapeHtml(alertaViagem.rotulo)} • ${this.escapeHtml(alertaViagem.destino)}${alertaViagem.localizador ? ` (${this.escapeHtml(alertaViagem.localizador)})` : ''}
+                    </span>
+                  ` : '';
 
                   return `
                     <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-colors">
@@ -1111,6 +1095,7 @@ export class FinanceiroPage {
                       <td class="py-2.5 px-3 min-w-0">
                         <span class="font-bold text-slate-800 dark:text-slate-100 truncate block max-w-xs md:max-w-sm text-xs">${this.escapeHtml(c.favorecido)}</span>
                         <span class="text-[10px] text-slate-400 block truncate max-w-xs md:max-w-sm mt-0.5">${this.escapeHtml(c.descricao || "Despesa")} ${parcelaLabel}</span>
+                        ${badgeViagemHtml}
                       </td>
 
                       <td class="py-2.5 px-2.5 whitespace-nowrap">
@@ -1124,7 +1109,7 @@ export class FinanceiroPage {
                       <td class="py-2.5 px-2.5 text-right whitespace-nowrap">
                         <span class="font-extrabold text-slate-900 dark:text-slate-100 text-xs">${formatarMoeda(c.valor_nominal)}</span>
                         ${ehEstimado ? `
-                          <span class="ml-1 text-[9px] bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-800 px-1 py-0.2 rounded font-black uppercase">Estimado</span>
+                          <span class="ml-1 text-[9px] bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-800 px-1 py-0.5 rounded font-black uppercase">Estimado</span>
                         ` : ""}
                       </td>
 
@@ -1150,6 +1135,10 @@ export class FinanceiroPage {
 
                           <button data-id="${c.id}" class="btn-editar-conta p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg transition cursor-pointer" title="Editar Título">
                             ✏️
+                          </button>
+
+                          <button data-id="${c.id}" class="btn-duplicar-conta p-1.5 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-lg transition cursor-pointer" title="Duplicar Título">
+                            📄
                           </button>
 
                           ${c.comprovante_url ? `
@@ -1284,9 +1273,9 @@ export class FinanceiroPage {
               const diffDias = Math.round(diffTime / (1000 * 60 * 60 * 24));
               if (diffDias < 0) {
                 const atraso = Math.abs(diffDias);
-                chipVencimentoMobile = `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1 shadow-2xs">🔴 ${atraso}d em atraso</span>`;
+                chipVencimentoMobile = `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 inline-flex items-center gap-1 shadow-sm">🔴 ${atraso}d em atraso</span>`;
               } else if (diffDias === 0) {
-                chipVencimentoMobile = `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 inline-flex items-center gap-1 animate-pulse shadow-2xs">🚨 Vence Hoje</span>`;
+                chipVencimentoMobile = `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 inline-flex items-center gap-1 animate-pulse shadow-sm">🚨 Vence Hoje</span>`;
               } else if (diffDias <= 3) {
                 chipVencimentoMobile = `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40 inline-flex items-center gap-1">⏳ Vence em ${diffDias}d</span>`;
               }
@@ -1334,6 +1323,16 @@ export class FinanceiroPage {
                         🏦 ${this.escapeHtml(nomeBancoAvulsoMobile)}${c.forma_pagamento ? ` • ${this.escapeHtml(c.forma_pagamento.toUpperCase())}` : ''}
                       </span>
                     ` : ''}
+                    ${(() => {
+                      const avm = FinContasPagarService.avaliarAlertaViagemVinculada(c);
+                      if (!avm) return '';
+                      const cls = avm.nivel === 'bloqueio'
+                        ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800'
+                        : avm.nivel === 'atencao'
+                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+                      return `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${cls}">${this.escapeHtml(avm.rotulo)} • ${this.escapeHtml(avm.destino)}</span>`;
+                    })()}
                   </div>
                 </div>
 
@@ -1358,6 +1357,10 @@ export class FinanceiroPage {
 
                     <button data-id="${c.id}" class="btn-editar-conta h-[36px] w-[36px] flex items-center justify-center bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl transition cursor-pointer" title="Editar">
                       ✏️
+                    </button>
+
+                    <button data-id="${c.id}" class="btn-duplicar-conta h-[36px] w-[36px] flex items-center justify-center bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-xl transition cursor-pointer" title="Duplicar Título">
+                      📄
                     </button>
 
                     ${c.comprovante_url ? `
@@ -1512,14 +1515,14 @@ export class FinanceiroPage {
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="font-extrabold text-xs text-slate-900 dark:text-slate-100 truncate">${this.escapeHtml(c.favorecido)}</span>
-                        <span class="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300">${diasAtraso}d atraso</span>
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300">${diasAtraso}d atraso</span>
                       </div>
                       <span class="text-[10px] text-slate-500 dark:text-slate-400 block truncate mt-0.5">${this.escapeHtml(c.descricao || 'Despesa')} • Venc: ${formatarDataBr(vencStr)}</span>
                       <span class="text-[10px] text-slate-400 font-semibold block">${this.escapeHtml(c.tipo_custo?.nome || 'Operacional')} › ${this.escapeHtml(c.categoria?.nome || 'Geral')}</span>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                       <span class="text-xs font-black text-rose-600 dark:text-rose-400">${formatarMoeda(c.valor_nominal)}</span>
-                      <button type="button" data-conta-id="${c.id}" class="btn-baixar-do-fluxo px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-xs">
+                      <button type="button" data-conta-id="${c.id}" class="btn-baixar-do-fluxo px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-sm">
                         ✓ Baixar
                       </button>
                     </div>
@@ -1601,7 +1604,7 @@ export class FinanceiroPage {
                       <div 
                         data-cal-dia="${d.dia}" 
                         class="btn-detalhes-dia-cal min-h-[85px] sm:min-h-[95px] p-2 flex flex-col justify-between transition relative text-left select-none ${
-                          temTitulos ? 'cursor-pointer hover:bg-white dark:hover:bg-slate-900 hover:ring-2 hover:ring-indigo-500/50 hover:z-10 shadow-2xs' : 'cursor-default'
+                          temTitulos ? 'cursor-pointer hover:bg-white dark:hover:bg-slate-900 hover:ring-2 hover:ring-indigo-500/50 hover:z-10 shadow-sm' : 'cursor-default'
                         } ${
                           ehPico 
                             ? 'bg-amber-50/40 dark:bg-amber-950/25 ring-1 ring-amber-400/25' 
@@ -1622,7 +1625,7 @@ export class FinanceiroPage {
                           </span>
 
                           ${ehPico ? `
-                            <span class="text-[8px] font-black uppercase px-1 py-0.2 rounded bg-amber-500/90 text-white tracking-wider shadow-2xs">
+                            <span class="text-[8px] font-black uppercase px-1 py-0.5 rounded bg-amber-500/90 text-white tracking-wider shadow-sm">
                               Pico
                             </span>
                           ` : ''}
@@ -1767,7 +1770,7 @@ export class FinanceiroPage {
                     ${cats.length === 0 ? `
                       <span class="text-[11px] text-slate-400 italic">Nenhuma categoria cadastrada.</span>
                     ` : cats.map(c => `
-                      <div class="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 shadow-2xs flex items-center gap-1.5 group">
+                      <div class="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 shadow-sm flex items-center gap-1.5 group">
                         <span>${c.nome}</span>
                         <button class="btn-editar-categoria opacity-60 hover:opacity-100 transition text-slate-400 hover:text-indigo-600 cursor-pointer text-[10px]" data-cat-id="${c.id}" title="Editar categoria">✏️</button>
                       </div>
@@ -1806,9 +1809,9 @@ export class FinanceiroPage {
                       <div class="flex items-center gap-2">
                         <span class="font-bold text-slate-800 dark:text-slate-100 text-xs">${b.nome_banco}</span>
                         ${isAtivo ? `
-                          <span class="px-1.5 py-0.2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[9px] font-black border border-emerald-200/50 uppercase">Ativo</span>
+                          <span class="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[9px] font-black border border-emerald-200/50 uppercase">Ativo</span>
                         ` : `
-                          <span class="px-1.5 py-0.2 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-500 text-[9px] font-bold border border-slate-300 dark:border-slate-700 uppercase">Inativo</span>
+                          <span class="px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-500 text-[9px] font-bold border border-slate-300 dark:border-slate-700 uppercase">Inativo</span>
                         `}
                       </div>
                       <span class="text-[10px] text-slate-400 uppercase font-semibold block mt-0.5">${b.tipo}</span>
@@ -1848,7 +1851,7 @@ export class FinanceiroPage {
             </div>
             <div class="flex items-center gap-2">
               <input type="text" id="busca-fornecedor-input" value="${this.escapeHtml(this.buscaFornecedorTermo)}" placeholder="🔍 Filtrar fornecedor..." class="h-[36px] px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44 sm:w-60" />
-              <button id="btn-novo-fornecedor" class="h-[36px] px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95">
+              <button id="btn-novo-fornecedor" class="h-[36px] px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition cursor-pointer flex items-center gap-1.5 active:scale-95">
                 <span>+</span> Novo Fornecedor
               </button>
             </div>
@@ -2126,6 +2129,14 @@ export class FinanceiroPage {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-id');
         if (id) this.abrirModalEditarConta(id);
+      });
+    });
+
+    this.container.querySelectorAll('.btn-duplicar-conta').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-id');
+        const c = this.contas.find(x => x.id === id);
+        if (c) this.abrirModalNovaConta(c);
       });
     });
 
@@ -2614,7 +2625,7 @@ export class FinanceiroPage {
       new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0);
 
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
 
     overlay.innerHTML = `
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 animate-scale-in max-h-[85vh] flex flex-col">
@@ -2650,7 +2661,7 @@ export class FinanceiroPage {
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 mb-0.5">
                     <span class="font-extrabold text-slate-900 dark:text-slate-100 text-xs truncate">${t.favorecido}</span>
-                    <span class="text-[9px] uppercase font-black px-1.5 py-0.2 rounded ${
+                    <span class="text-[9px] uppercase font-black px-1.5 py-0.5 rounded ${
                       ehPago 
                         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400' 
                         : ehAtrasado 
@@ -2672,7 +2683,7 @@ export class FinanceiroPage {
                   </div>
 
                   ${!ehPago && t.status !== 'cancelado' ? `
-                    <button data-conta-id="${t.id}" class="btn-baixar-do-calendario px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition active:scale-95 cursor-pointer">
+                    <button data-conta-id="${t.id}" class="btn-baixar-do-calendario px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-sm transition active:scale-95 cursor-pointer">
                       Baixar
                     </button>
                   ` : ''}
@@ -2715,7 +2726,7 @@ export class FinanceiroPage {
   // ==========================================================================
   private abrirModalFiltrosAvancados(): void {
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
 
     let tipoDataFiltro: 'vencimento' | 'pagamento' = this.filtros.tipoDataFiltro || 'vencimento';
     let naturezaLancamento = this.filtros.naturezaLancamento || 'todos';
@@ -2758,7 +2769,7 @@ export class FinanceiroPage {
     const naturezasHtml = naturezas.map(n => `
       <button type="button" data-natureza="${n.id}" class="adv-btn-nat px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
         naturezaLancamento === n.id
-          ? 'bg-indigo-600 text-white shadow-xs'
+          ? 'bg-indigo-600 text-white shadow-sm'
           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
       }">
         ${n.label}
@@ -2805,13 +2816,13 @@ export class FinanceiroPage {
                 <button 
                   type="button" 
                   id="adv-btn-tipo-vencimento" 
-                  class="px-2.5 py-1 rounded-lg transition cursor-pointer ${tipoDataFiltro === 'vencimento' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs' : 'text-slate-600 dark:text-slate-300'}">
+                  class="px-2.5 py-1 rounded-lg transition cursor-pointer ${tipoDataFiltro === 'vencimento' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-slate-600 dark:text-slate-300'}">
                   Por Vencimento
                 </button>
                 <button 
                   type="button" 
                   id="adv-btn-tipo-pagamento" 
-                  class="px-2.5 py-1 rounded-lg transition cursor-pointer ${tipoDataFiltro === 'pagamento' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs' : 'text-slate-600 dark:text-slate-300'}">
+                  class="px-2.5 py-1 rounded-lg transition cursor-pointer ${tipoDataFiltro === 'pagamento' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-slate-600 dark:text-slate-300'}">
                   Por Pagamento
                 </button>
               </div>
@@ -2961,12 +2972,12 @@ export class FinanceiroPage {
     const btnPag = overlay.querySelector('#adv-btn-tipo-pagamento') as HTMLButtonElement;
     btnVenc?.addEventListener('click', () => {
       tipoDataFiltro = 'vencimento';
-      btnVenc.className = 'px-2.5 py-1 rounded-lg transition cursor-pointer bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs';
+      btnVenc.className = 'px-2.5 py-1 rounded-lg transition cursor-pointer bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm';
       btnPag.className = 'px-2.5 py-1 rounded-lg transition cursor-pointer text-slate-600 dark:text-slate-300';
     });
     btnPag?.addEventListener('click', () => {
       tipoDataFiltro = 'pagamento';
-      btnPag.className = 'px-2.5 py-1 rounded-lg transition cursor-pointer bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs';
+      btnPag.className = 'px-2.5 py-1 rounded-lg transition cursor-pointer bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm';
       btnVenc.className = 'px-2.5 py-1 rounded-lg transition cursor-pointer text-slate-600 dark:text-slate-300';
     });
 
@@ -2979,7 +2990,7 @@ export class FinanceiroPage {
         overlay.querySelectorAll('.adv-btn-nat').forEach(b => {
           b.className = 'adv-btn-nat px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700';
         });
-        btn.className = 'adv-btn-nat px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-indigo-600 text-white shadow-xs';
+        btn.className = 'adv-btn-nat px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer bg-indigo-600 text-white shadow-sm';
       });
     });
 
@@ -3045,7 +3056,7 @@ export class FinanceiroPage {
   // ==========================================================================
   private abrirModalBaixa(c: FinContaPagar): void {
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
     
     const hojeStr = new Date().toISOString().split('T')[0];
 
@@ -3231,9 +3242,9 @@ export class FinanceiroPage {
   // ==========================================================================
   // MODAL DE NOVA CONTA / NOVO LANÇAMENTO
   // ==========================================================================
-  private abrirModalNovaConta(): void {
+  private abrirModalNovaConta(contaBaseParaDuplicar?: FinContaPagar): void {
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
     
     const hojeStr = new Date().toISOString().split('T')[0];
     const tiposOrdenados = [...this.tiposCusto].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -3243,8 +3254,8 @@ export class FinanceiroPage {
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-5 animate-scale-in max-h-[90vh] overflow-y-auto custom-scrollbar">
         <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
           <div class="flex items-center gap-2.5">
-            <span class="text-xl">💰</span>
-            <h3 class="text-sm font-black text-slate-900 dark:text-slate-100 uppercase tracking-tight">Novo Lançamento de Conta a Pagar</h3>
+            <span class="text-xl">${contaBaseParaDuplicar ? '📄' : '💰'}</span>
+            <h3 class="text-sm font-black text-slate-900 dark:text-slate-100 uppercase tracking-tight">${contaBaseParaDuplicar ? 'Duplicar Lançamento de Conta a Pagar' : 'Novo Lançamento de Conta a Pagar'}</h3>
           </div>
           <button id="btn-fechar-modal-nova" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg cursor-pointer">✕</button>
         </div>
@@ -3388,6 +3399,30 @@ export class FinanceiroPage {
       }
     });
 
+    if (contaBaseParaDuplicar) {
+      if (selectTipo && contaBaseParaDuplicar.tipo_custo_id) {
+        selectTipo.value = contaBaseParaDuplicar.tipo_custo_id;
+        filtrarCategorias();
+      }
+      if (selectCat && contaBaseParaDuplicar.categoria_id) {
+        selectCat.value = contaBaseParaDuplicar.categoria_id;
+      }
+      const inputFav = overlay.querySelector('#input-nova-favorecido') as HTMLInputElement | null;
+      if (inputFav) inputFav.value = contaBaseParaDuplicar.favorecido || '';
+      const inputDesc = overlay.querySelector('#input-nova-descricao') as HTMLInputElement | null;
+      if (inputDesc) {
+        inputDesc.value = (contaBaseParaDuplicar.descricao || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+      }
+      if (inputValor) {
+        inputValor.value = Number(contaBaseParaDuplicar.valor_nominal || 0).toLocaleString('pt-BR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+      }
+      const inputEst = overlay.querySelector('#input-nova-estimado') as HTMLInputElement | null;
+      if (inputEst) inputEst.checked = Boolean(contaBaseParaDuplicar.valor_estimado);
+    }
+
     const selectRec = overlay.querySelector('#select-nova-recorrencia') as HTMLSelectElement;
     const boxParcelas = overlay.querySelector('#box-parcelas') as HTMLElement;
     selectRec.addEventListener('change', () => {
@@ -3422,6 +3457,9 @@ export class FinanceiroPage {
       const res = await FinContasPagarService.cadastrarConta({
         tipoCustoId,
         categoriaId,
+        contaBancariaId: contaBaseParaDuplicar?.conta_bancaria_id,
+        formaPagamento: contaBaseParaDuplicar?.forma_pagamento,
+        viagemId: contaBaseParaDuplicar?.viagem_id,
         favorecido,
         descricao,
         valorNominal,
@@ -3455,7 +3493,7 @@ export class FinanceiroPage {
     if (!c) return;
 
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
 
     const ehRecorrenteOuParcelado = Boolean(
       c.contrato_recorrente_id || 
@@ -3491,14 +3529,14 @@ export class FinanceiroPage {
                 Este título faz parte de uma programação financeira recorrente. Selecione como deseja aplicar as alterações:
               </p>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 cursor-pointer hover:border-indigo-500 transition select-none shadow-xs">
+                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 cursor-pointer hover:border-indigo-500 transition select-none shadow-sm">
                   <input type="radio" name="modo-cascata" value="apenas_esta" checked class="mt-0.5 accent-indigo-600 cursor-pointer" />
                   <div class="text-xs font-bold text-slate-800 dark:text-slate-200">
                     <span>📌 Apenas este mês</span>
                     <span class="block text-[10px] font-normal text-slate-400 leading-tight">Altera exclusivamente o lançamento selecionado</span>
                   </div>
                 </label>
-                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 cursor-pointer hover:border-indigo-500 transition select-none shadow-xs">
+                <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 cursor-pointer hover:border-indigo-500 transition select-none shadow-sm">
                   <input type="radio" name="modo-cascata" value="esta_e_futuras" class="mt-0.5 accent-indigo-600 cursor-pointer" />
                   <div class="text-xs font-bold text-slate-800 dark:text-slate-200">
                     <span>🔄 Esta e futuras pendentes</span>
@@ -3818,7 +3856,7 @@ export class FinanceiroPage {
   // ==========================================================================
   private abrirModalNovaCategoria(catParaEditar?: FinCategoria, tipoCustoIdSugerido?: string): void {
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
 
     const isEdit = !!catParaEditar;
     const tipoSelecionado = catParaEditar?.tipo_custo_id || tipoCustoIdSugerido || (this.tiposCusto[0]?.id || '');
@@ -3940,7 +3978,7 @@ export class FinanceiroPage {
   // ==========================================================================
   private abrirModalNovaContaBancaria(contaParaEditar?: FinContaBancaria): void {
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
 
     const isEdit = !!contaParaEditar;
 
@@ -4086,7 +4124,7 @@ export class FinanceiroPage {
     const hojeStr = new Date().toISOString().split('T')[0];
 
     const overlay = document.createElement('div');
-    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 transition-opacity';
+    overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-opacity';
 
     overlay.innerHTML = `
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-5 animate-scale-in max-h-[90vh] overflow-y-auto custom-scrollbar">
@@ -4106,7 +4144,7 @@ export class FinanceiroPage {
             <span class="text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400 block">Total do Lote Consolidado</span>
             <span class="text-xl font-black text-slate-900 dark:text-slate-100">${formatarMoeda(totalCalculado)}</span>
           </div>
-          <span class="px-2.5 py-1 rounded-full text-xs font-black bg-indigo-600 text-white shadow-xs">
+          <span class="px-2.5 py-1 rounded-full text-xs font-black bg-indigo-600 text-white shadow-sm">
             ${titulosAgrupamento.length} título(s)
           </span>
         </div>
@@ -4369,6 +4407,7 @@ export class FinanceiroPage {
       const res = await FinRemessasService.reverterBaixaRemessa({
         remessaId,
         usuarioId: this.user.id,
+        usuarioRole: this.perfil?.role || 'consultor',
         usuarioNome: this.perfil?.nome
       });
 

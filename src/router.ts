@@ -8,9 +8,7 @@ import { ConfiguracoesPage } from './pages/Configuracoes';
 import { CadastrosPage } from './pages/Cadastros';
 import { RelatoriosPage } from './pages/Relatorios';
 import { NextTripPage } from './pages/NextTripPage';
-import { StudioPage } from './pages/StudioPage';
-import { ConciliacaoPage } from './pages/Conciliacao';
-import { FinanceiroPage } from './pages/Financeiro';
+import { StudioPage } from './pages/StudioPage';import { FinanceiroPage } from './pages/Financeiro';
 
 export class Router {
   private pageContentEl: HTMLElement;

@@ -2,8 +2,7 @@ import { PerfilConsultor, GlobalSettings } from '../../types';
 import { areAllReembolsosConcluidos } from '../../controllers/reembolsosController';
 import { ViagensDivisoesService } from '../../services/viagensDivisoesService';
 import {
-  calcularTotaisViagem,
-  parseFinancialNumber
+  calcularTotaisViagem
 } from '../../utils/productFinancialHelper';
 
 export interface TripFinancialTotals {

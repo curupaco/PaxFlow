@@ -8,9 +8,7 @@
  */
 
 import { ContatosEmbarqueService } from '../../../services/contatosEmbarqueService';
-import { SatisfacaoService, FeedbackNpsItem } from '../../../services/satisfacaoService';
-import { CommentsService } from '../../../services/comments';
-import { SendTemplateMessageModal } from '../../dashboard/SendTemplateMessageModal';
+import { SatisfacaoService, FeedbackNpsItem } from '../../../services/satisfacaoService';import { SendTemplateMessageModal } from '../../dashboard/SendTemplateMessageModal';
 
 export interface RelatoriosOperacoesContext {
   user: any;

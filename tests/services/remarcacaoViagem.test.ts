@@ -69,6 +69,7 @@ describe('RemarcacaoService - Assistente de Remarcação de Viagens', () => {
       novaDataIda: '2026-11-10',
       novaDataVolta: '2026-11-18',
       motivoRemarcacao: 'Solicitação do passageiro para férias em novembro',
+      temTaxaRemarcacao: false,
       consultorId: 'cons-1',
       consultorNome: 'Especialista PaxFlow'
     });
@@ -167,7 +168,8 @@ describe('RemarcacaoService - Assistente de Remarcação de Viagens', () => {
       viagemId: 'v-456',
       novaDataIda: '2026-12-05',
       novaDataVolta: '2026-12-15',
-      novosTrechos: novosTrechos,
+      novosTrechos: novosTrechos as any,
+      temTaxaRemarcacao: false,
       consultorId: 'cons-1'
     });
 
