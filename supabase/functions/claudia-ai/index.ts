@@ -122,7 +122,7 @@ serve(async (req: Request) => {
     }
 
     const apiKey = Deno.env.get('GEMINI_API_KEY') || '';
-    const model = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash-lite';
+    const model = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
     const maxOutputTokens = Math.min(Number(Deno.env.get('GEMINI_MAX_OUTPUT_TOKENS') || 350) || 350, 600);
 
     const body = await req.json();
@@ -264,7 +264,6 @@ serve(async (req: Request) => {
           temperature: 0.35,
           maxOutputTokens,
           responseMimeType: 'application/json',
-          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
@@ -274,7 +273,7 @@ serve(async (req: Request) => {
       return new Response(
         JSON.stringify({
           success: false,
-          error: `Erro na Gemini API (HTTP ${geminiResp.status}): ${errBody.slice(0, 300)}`,
+          error: `Erro na Gemini API (HTTP ${geminiResp.status}): ${errBody.slice(0, 2000)}`,
         }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );

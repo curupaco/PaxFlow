@@ -29,7 +29,7 @@ export class ClaudiaConfigTabView {
   private modoMotorPlayground: 'local' | 'ia_real' = 'local';
   private carregandoIA: boolean = false;
   private erroIA: string | null = null;
-  private ultimoModeloIA: string = 'gemini-2.5-flash-lite';
+  private ultimoModeloIA: string = 'gemini-3.5-flash-lite';
   private tokensSessaoIA: number = 0;
   private custoSessaoUsdIA: number = 0;
   private onRequestReRender: () => void;
@@ -425,8 +425,14 @@ export class ClaudiaConfigTabView {
 
               ${
                 this.erroIA
-                  ? `<div class="mx-4 mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium">
-                      <strong>⚠️ Falha na IA Real (claudia-ai):</strong> ${escapeHtml(this.erroIA)}
+                  ? `<div class="mx-4 mt-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+                      <div class="flex items-center justify-between gap-2">
+                        <strong class="font-bold">⚠️ Falha na IA Real (claudia-ai)</strong>
+                        <button type="button" id="btn-claudia-copiar-erro" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-900/60 dark:hover:bg-rose-900 text-rose-800 dark:text-rose-200 text-[11px] font-bold transition cursor-pointer shrink-0">
+                          📋 Copiar erro
+                        </button>
+                      </div>
+                      <pre class="mt-2 text-[11px] font-mono whitespace-pre-wrap break-all select-text max-h-64 overflow-y-auto custom-scrollbar bg-white/70 dark:bg-slate-950/60 p-2.5 rounded-lg border border-rose-200/80 dark:border-rose-900">${escapeHtml(this.erroIA)}</pre>
                     </div>`
                   : ''
               }
@@ -657,6 +663,22 @@ export class ClaudiaConfigTabView {
         await showCustomAlert(res.erro || 'Não foi possível salvar as configurações.', 'Erro');
       }
       this.onRequestReRender();
+    });
+
+    document.getElementById('btn-claudia-copiar-erro')?.addEventListener('click', async () => {
+      if (!this.erroIA) return;
+      try {
+        await navigator.clipboard.writeText(this.erroIA);
+        const btn = document.getElementById('btn-claudia-copiar-erro');
+        if (btn) {
+          btn.textContent = '✅ Copiado!';
+          setTimeout(() => {
+            if (btn) btn.textContent = '📋 Copiar erro';
+          }, 2000);
+        }
+      } catch (err) {
+        console.warn('Falha ao copiar erro:', err);
+      }
     });
 
     // Alternador de Motor do Playground (Simulador Local vs IA Real Gemini)
