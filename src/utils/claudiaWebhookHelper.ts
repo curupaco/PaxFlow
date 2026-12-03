@@ -136,3 +136,180 @@ export function estaDentroDoExpedienteBr(
 
   return minutosAtual >= minutosInicio && minutosAtual <= minutosFim;
 }
+
+export interface DigisacUserOnline {
+  id: string;
+  name: string;
+  email: string;
+  status: string;
+  departmentIds: string[];
+}
+
+export function normalizarTextoComparacao(valor: string): string {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Filtra os usuários retornados por GET /api/v1/users do Digisac mantendo apenas
+ * operadores ativos que estão ONLINE no momento e pertencem ao departamento alvo.
+ */
+export function filtrarUsuariosOnlineDigisac(users: any[], departmentId?: string): DigisacUserOnline[] {
+  if (!Array.isArray(users)) return [];
+  const deptAlvo = String(departmentId || '').trim();
+
+  return users
+    .filter((u: any) => {
+      if (!u || u.archivedAt || u.deletedAt) return false;
+      const ehOnline =
+        String(u.status || '').toLowerCase() === 'online' ||
+        u.clientsStatus?.web === 'online' ||
+        u.clientsStatus?.app === 'online';
+      if (!ehOnline) return false;
+
+      if (deptAlvo && Array.isArray(u.departments)) {
+        return u.departments.some((d: any) => String(d?.id || '') === deptAlvo);
+      }
+      return true;
+    })
+    .map((u: any) => ({
+      id: String(u.id || ''),
+      name: String(u.name || u.email || 'Consultor').trim(),
+      email: String(u.email || '').trim().toLowerCase(),
+      status: String(u.status || 'online').toLowerCase(),
+      departmentIds: Array.isArray(u.departments) ? u.departments.map((d: any) => String(d?.id || '')).filter(Boolean) : []
+    }))
+    .filter(u => Boolean(u.id));
+}
+
+function parearDigisacComPaxflow(digisacUser: DigisacUserOnline, perfisPaxflow: any[]): any | null {
+  if (!Array.isArray(perfisPaxflow) || perfisPaxflow.length === 0) return null;
+
+  if (digisacUser.email) {
+    const porEmail = perfisPaxflow.find(
+      p => String(p.email || '').trim().toLowerCase() === digisacUser.email
+    );
+    if (porEmail) return porEmail;
+  }
+
+  const nomeDigisac = normalizarTextoComparacao(digisacUser.name);
+  if (nomeDigisac) {
+    const porNomeExato = perfisPaxflow.find(
+      p => normalizarTextoComparacao(p.nome) === nomeDigisac
+    );
+    if (porNomeExato) return porNomeExato;
+
+    const primeiroNomeDigisac = nomeDigisac.split(/\s+/)[0];
+    if (primeiroNomeDigisac) {
+      const porPrimeiroNome = perfisPaxflow.filter(
+        p => normalizarTextoComparacao(p.nome).split(/\s+/)[0] === primeiroNomeDigisac
+      );
+      if (porPrimeiroNome.length === 1) return porPrimeiroNome[0];
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Seleciona o consultor responsável garantindo que esteja ONLINE no Digisac no momento.
+ */
+export function selecionarConsultorOnlineDigisac(params: {
+  digisacOnline: DigisacUserOnline[];
+  perfisPaxflow: any[];
+  nomesEscaladosHoje: Set<string>;
+  contagemCarga: Record<string, number>;
+  consultorHistoricoId?: string | null;
+  regraDistribuicao: string;
+}): {
+  consultorId: string | null;
+  digisacUserId: string | null;
+  nomeConsultor: string;
+  temOnline: boolean;
+  motivo: string;
+} {
+  const { digisacOnline, perfisPaxflow, nomesEscaladosHoje, contagemCarga, consultorHistoricoId, regraDistribuicao } = params;
+
+  if (!Array.isArray(digisacOnline) || digisacOnline.length === 0) {
+    return {
+      consultorId: null,
+      digisacUserId: null,
+      nomeConsultor: 'Equipe Comercial',
+      temOnline: false,
+      motivo: 'Nenhum consultor online no Digisac no momento'
+    };
+  }
+
+  if (regraDistribuicao === 'mesa_unica') {
+    return {
+      consultorId: null,
+      digisacUserId: null,
+      nomeConsultor: 'Mesa Única (Consultores Online)',
+      temOnline: true,
+      motivo: 'Regra: Mesa Única (há consultores online)'
+    };
+  }
+
+  const pareados = digisacOnline.map(du => ({
+    digisacUser: du,
+    perfil: parearDigisacComPaxflow(du, perfisPaxflow)
+  }));
+
+  if (consultorHistoricoId) {
+    const vipOnline = pareados.find(item => item.perfil && item.perfil.id === consultorHistoricoId);
+    if (vipOnline) {
+      return {
+        consultorId: vipOnline.perfil.id,
+        digisacUserId: vipOnline.digisacUser.id,
+        nomeConsultor: vipOnline.perfil.nome || vipOnline.digisacUser.name,
+        temOnline: true,
+        motivo: 'Fidelização VIP / Recorrente (Online no Digisac)'
+      };
+    }
+  }
+
+  if (regraDistribuicao === 'fila_gestor') {
+    const adminOnline = pareados.find(item => item.perfil?.role === 'admin') || pareados[0];
+    return {
+      consultorId: adminOnline.perfil?.id || null,
+      digisacUserId: adminOnline.digisacUser.id,
+      nomeConsultor: adminOnline.perfil?.nome || adminOnline.digisacUser.name,
+      temOnline: true,
+      motivo: 'Regra: Fila do Gestor (Online no Digisac)'
+    };
+  }
+
+  const elegiveisEscala = pareados.filter(item => {
+    const nomePerfil = normalizarTextoComparacao(item.perfil?.nome || '');
+    const nomeDigisac = normalizarTextoComparacao(item.digisacUser.name);
+    const participa = item.perfil ? item.perfil.participa_escala !== false : true;
+    return participa && (nomesEscaladosHoje.has(nomePerfil) || nomesEscaladosHoje.has(nomeDigisac));
+  });
+
+  const pool = elegiveisEscala.length > 0 ? elegiveisEscala : pareados;
+
+  const ordenados = [...pool].sort((a, b) => {
+    const keyA = a.perfil?.id || a.digisacUser.id;
+    const keyB = b.perfil?.id || b.digisacUser.id;
+    const diff = (contagemCarga[keyA] || 0) - (contagemCarga[keyB] || 0);
+    if (diff !== 0) return diff;
+    const nomeA = a.perfil?.nome || a.digisacUser.name;
+    const nomeB = b.perfil?.nome || b.digisacUser.name;
+    return String(nomeA).localeCompare(String(nomeB), 'pt-BR');
+  });
+
+  const escolhido = ordenados[0];
+  return {
+    consultorId: escolhido.perfil?.id || null,
+    digisacUserId: escolhido.digisacUser.id,
+    nomeConsultor: escolhido.perfil?.nome || escolhido.digisacUser.name,
+    temOnline: true,
+    motivo:
+      elegiveisEscala.length > 0
+        ? 'Roleta Balanceada (Online no Digisac + Escala do Dia)'
+        : 'Roleta Balanceada (Online no Digisac)'
+  };
+}

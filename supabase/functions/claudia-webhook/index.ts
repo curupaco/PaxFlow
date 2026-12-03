@@ -127,7 +127,13 @@ function extrairJsonSeguro(rawText: string): any {
   return JSON.parse(cleaned);
 }
 
-function montarSystemPrompt(config: any, dadosAtuais: any, nomeConsultor: string, clienteVipNome?: string): string {
+function montarSystemPrompt(
+  config: any,
+  dadosAtuais: any,
+  nomeConsultor: string,
+  clienteVipNome?: string,
+  temConsultorOnline = true
+): string {
   const nomeAssistente = config?.nome_assistente || 'Claudia';
   const tom =
     config?.tom_de_voz === 'luxury'
@@ -184,7 +190,11 @@ Os 4 campos essenciais são: destino, periodo_estimado, quantidade_adultos e nom
 Quando os 4 campos essenciais estiverem preenchidos e a intenção for nova_venda:
 - Deixe dados_faltantes como [] (array vazio).
 - Defina status_sugerido = "qualificado".
-- Escreva a resposta usando como base esta mensagem de passagem: "${config?.msg_handoff_comercial || 'Excelente, {nome}! Já organizei tudo por aqui. O consultor {consultor} vai assumir sua conversa agora mesmo com as melhores opções para {destino}!'}", substituindo {nome} pelo nome do cliente, {destino} pelo destino e {consultor} por "${nomeConsultor}".
+- ${
+    temConsultorOnline
+      ? `Escreva a resposta usando como base esta mensagem de passagem: "${config?.msg_handoff_comercial || 'Excelente, {nome}! Já organizei tudo por aqui. O consultor {consultor} vai assumir sua conversa agora mesmo com as melhores opções para {destino}!'}", substituindo {nome} pelo nome do cliente, {destino} pelo destino e {consultor} por "${nomeConsultor}".`
+      : `NO MOMENTO NÃO HÁ CONSULTORES ONLINE NO DIGISAC: NÃO prometa que um consultor vai assumir agora nem cite nome de consultor. Use como base esta mensagem: "${config?.msg_fora_expediente || 'Perfeito! Registrei todos os detalhes da sua viagem. Nossa equipe comercial entrará em contato assim que retornar!'}", adaptando com carinho para o cliente.`
+  }
 
 FORMATO DE RESPOSTA:
 Responda EXCLUSIVAMENTE com um objeto JSON válido (sem markdown) seguindo exatamente esta estrutura:
@@ -251,15 +261,24 @@ async function enviarMensagemDigisac(digisacUrl: string, digisacToken: string, c
   }
 }
 
-async function transferirTicketDigisac(digisacUrl: string, digisacToken: string, contactId: string, departmentId: string, comments: string) {
+async function transferirTicketDigisac(
+  digisacUrl: string,
+  digisacToken: string,
+  contactId: string,
+  departmentId: string,
+  comments: string,
+  userId?: string | null
+) {
   if (!departmentId) return;
+  const payload: any = { departmentId, comments };
+  if (userId) payload.userId = userId;
   const resp = await fetch(`${digisacUrl}/api/v1/contacts/${encodeURIComponent(contactId)}/ticket/transfer`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${digisacToken}`,
     },
-    body: JSON.stringify({ departmentId, comments }),
+    body: JSON.stringify(payload),
   });
   if (!resp.ok) {
     const errTxt = await resp.text();
@@ -267,25 +286,130 @@ async function transferirTicketDigisac(digisacUrl: string, digisacToken: string,
   }
 }
 
-async function selecionarConsultorDistribuicao(supabaseUrl: string, serviceKey: string, config: any, consultorHistoricoId?: string | null) {
-  if (consultorHistoricoId) {
-    const hist = await sbRest(supabaseUrl, serviceKey, `profiles?id=eq.${encodeURIComponent(consultorHistoricoId)}&select=id,nome,ativo&limit=1`);
-    if (Array.isArray(hist) && hist[0] && hist[0].ativo !== false) {
-      return { consultorId: hist[0].id, nomeConsultor: hist[0].nome, motivo: 'Fidelização VIP / Recorrente' };
+function normalizarTextoComparacao(valor: string): string {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+async function listarUsuariosOnlineDigisac(digisacUrl: string, digisacToken: string, departmentId?: string) {
+  try {
+    const resp = await fetch(`${digisacUrl}/api/v1/users?limit=100&include%5B0%5D%5Bmodel%5D=departments`, {
+      headers: { 'Authorization': `Bearer ${digisacToken}` },
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const list = Array.isArray(json) ? json : (json?.data || []);
+    const deptAlvo = String(departmentId || '').trim();
+    return list
+      .filter((u: any) => {
+        if (!u || u.archivedAt || u.deletedAt) return false;
+        const ehOnline =
+          String(u.status || '').toLowerCase() === 'online' ||
+          u.clientsStatus?.web === 'online' ||
+          u.clientsStatus?.app === 'online';
+        if (!ehOnline) return false;
+        if (deptAlvo && Array.isArray(u.departments)) {
+          return u.departments.some((d: any) => String(d?.id || '') === deptAlvo);
+        }
+        return true;
+      })
+      .map((u: any) => ({
+        id: String(u.id || ''),
+        name: String(u.name || u.email || 'Consultor').trim(),
+        email: String(u.email || '').trim().toLowerCase(),
+      }))
+      .filter((u: any) => Boolean(u.id));
+  } catch (err) {
+    console.warn('[claudia-webhook] Falha ao consultar usuários online no Digisac:', err);
+    return [];
+  }
+}
+
+function parearDigisacComPaxflow(du: { id: string; name: string; email: string }, perfisPaxflow: any[]) {
+  if (!Array.isArray(perfisPaxflow) || perfisPaxflow.length === 0) return null;
+  if (du.email) {
+    const porEmail = perfisPaxflow.find((p: any) => String(p.email || '').trim().toLowerCase() === du.email);
+    if (porEmail) return porEmail;
+  }
+  const nomeD = normalizarTextoComparacao(du.name);
+  if (nomeD) {
+    const porNome = perfisPaxflow.find((p: any) => normalizarTextoComparacao(p.nome) === nomeD);
+    if (porNome) return porNome;
+    const primeiroD = nomeD.split(/\s+/)[0];
+    if (primeiroD) {
+      const porPrimeiro = perfisPaxflow.filter((p: any) => normalizarTextoComparacao(p.nome).split(/\s+/)[0] === primeiroD);
+      if (porPrimeiro.length === 1) return porPrimeiro[0];
     }
+  }
+  return null;
+}
+
+async function selecionarConsultorDistribuicao(
+  supabaseUrl: string,
+  serviceKey: string,
+  digisacUrl: string,
+  digisacToken: string,
+  config: any,
+  consultorHistoricoId?: string | null
+) {
+  const digisacOnline = await listarUsuariosOnlineDigisac(
+    digisacUrl,
+    digisacToken,
+    config?.digisac_departamento_vendas_id
+  );
+
+  if (digisacOnline.length === 0) {
+    return {
+      consultorId: null,
+      digisacUserId: null,
+      nomeConsultor: 'Equipe Comercial',
+      temOnline: false,
+      motivo: 'Nenhum consultor online no Digisac no momento',
+    };
   }
 
   if (config?.regra_distribuicao === 'mesa_unica') {
-    return { consultorId: null, nomeConsultor: 'Mesa Única (Fila Aberta)', motivo: 'Regra: Mesa Única' };
+    return {
+      consultorId: null,
+      digisacUserId: null,
+      nomeConsultor: 'Mesa Única (Consultores Online)',
+      temOnline: true,
+      motivo: 'Regra: Mesa Única (há consultores online)',
+    };
   }
 
-  const perfisAtivos = await sbRest(supabaseUrl, serviceKey, 'profiles?ativo=eq.true&select=id,nome,role,ativo,participa_escala');
+  const perfisAtivos = await sbRest(supabaseUrl, serviceKey, 'profiles?ativo=eq.true&select=id,nome,email,role,ativo,participa_escala');
   const listaPerfis = Array.isArray(perfisAtivos) ? perfisAtivos : [];
+  const pareados = digisacOnline.map((du: any) => ({
+    digisacUser: du,
+    perfil: parearDigisacComPaxflow(du, listaPerfis),
+  }));
+
+  if (consultorHistoricoId) {
+    const vipOnline = pareados.find((item: any) => item.perfil && item.perfil.id === consultorHistoricoId);
+    if (vipOnline) {
+      return {
+        consultorId: vipOnline.perfil.id,
+        digisacUserId: vipOnline.digisacUser.id,
+        nomeConsultor: vipOnline.perfil.nome || vipOnline.digisacUser.name,
+        temOnline: true,
+        motivo: 'Fidelização VIP / Recorrente (Online no Digisac)',
+      };
+    }
+  }
 
   if (config?.regra_distribuicao === 'fila_gestor') {
-    const admin = listaPerfis.find((p: any) => p.role === 'admin') || listaPerfis[0];
-    if (!admin) return { consultorId: null, nomeConsultor: 'Gestão Comercial', motivo: 'Regra: Fila do Gestor' };
-    return { consultorId: admin.id, nomeConsultor: admin.nome, motivo: 'Regra: Fila do Gestor' };
+    const adminOnline = pareados.find((item: any) => item.perfil?.role === 'admin') || pareados[0];
+    return {
+      consultorId: adminOnline.perfil?.id || null,
+      digisacUserId: adminOnline.digisacUser.id,
+      nomeConsultor: adminOnline.perfil?.nome || adminOnline.digisacUser.name,
+      temOnline: true,
+      motivo: 'Regra: Fila do Gestor (Online no Digisac)',
+    };
   }
 
   const hojeIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -295,20 +419,18 @@ async function selecionarConsultorDistribuicao(supabaseUrl: string, serviceKey: 
     const turnoStr = `${row.turno_codigo || ''} ${row.observacao_custom || ''}`.trim();
     const ehAusencia = /folga|f[eé]rias|\boff\b|atestado|licen[cç]a|falta/i.test(turnoStr);
     if (!ehAusencia && row.consultor_nome) {
-      nomesEscalados.add(String(row.consultor_nome).trim().toLowerCase());
+      nomesEscalados.add(normalizarTextoComparacao(row.consultor_nome));
     }
   }
 
-  let candidatos = listaPerfis.filter(
-    (p: any) => p.participa_escala !== false && nomesEscalados.has(String(p.nome || '').trim().toLowerCase())
-  );
-  if (candidatos.length === 0) {
-    candidatos = listaPerfis.filter((p: any) => p.role === 'consultor' && p.participa_escala !== false);
-  }
-  if (candidatos.length === 0) candidatos = listaPerfis;
-  if (candidatos.length === 0) {
-    return { consultorId: null, nomeConsultor: 'Especialista da Escala', motivo: 'Nenhum consultor ativo' };
-  }
+  const elegiveisEscala = pareados.filter((item: any) => {
+    const nomeP = normalizarTextoComparacao(item.perfil?.nome || '');
+    const nomeD = normalizarTextoComparacao(item.digisacUser.name);
+    const participa = item.perfil ? item.perfil.participa_escala !== false : true;
+    return participa && (nomesEscalados.has(nomeP) || nomesEscalados.has(nomeD));
+  });
+
+  const pool = elegiveisEscala.length > 0 ? elegiveisEscala : pareados;
 
   const cargas = await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos?consultor_atribuido_id=not.is.null&select=consultor_atribuido_id&limit=200');
   const contagem: Record<string, number> = {};
@@ -316,16 +438,26 @@ async function selecionarConsultorDistribuicao(supabaseUrl: string, serviceKey: 
     if (c.consultor_atribuido_id) contagem[c.consultor_atribuido_id] = (contagem[c.consultor_atribuido_id] || 0) + 1;
   }
 
-  candidatos.sort((a: any, b: any) => {
-    const diff = (contagem[a.id] || 0) - (contagem[b.id] || 0);
-    return diff !== 0 ? diff : String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');
+  const ordenados = [...pool].sort((a: any, b: any) => {
+    const keyA = a.perfil?.id || a.digisacUser.id;
+    const keyB = b.perfil?.id || b.digisacUser.id;
+    const diff = (contagem[keyA] || 0) - (contagem[keyB] || 0);
+    if (diff !== 0) return diff;
+    const nomeA = a.perfil?.nome || a.digisacUser.name;
+    const nomeB = b.perfil?.nome || b.digisacUser.name;
+    return String(nomeA).localeCompare(String(nomeB), 'pt-BR');
   });
 
-  const escolhido = candidatos[0];
+  const escolhido = ordenados[0];
   return {
-    consultorId: escolhido.id,
-    nomeConsultor: escolhido.nome,
-    motivo: nomesEscalados.size > 0 ? 'Roleta Balanceada (Escala do Dia)' : 'Roleta Balanceada (Consultores Ativos)',
+    consultorId: escolhido.perfil?.id || null,
+    digisacUserId: escolhido.digisacUser.id,
+    nomeConsultor: escolhido.perfil?.nome || escolhido.digisacUser.name,
+    temOnline: true,
+    motivo:
+      elegiveisEscala.length > 0
+        ? 'Roleta Balanceada (Online no Digisac + Escala do Dia)'
+        : 'Roleta Balanceada (Online no Digisac)',
   };
 }
 
@@ -563,7 +695,14 @@ serve(async (req: Request) => {
     let turnosCount = Number(atendimentoAtual?.turnos_ia_count || 0) + 1;
     let guardrailAcionado: string | undefined = undefined;
 
-    const consultorEscolhido = await selecionarConsultorDistribuicao(supabaseUrl, serviceKey, config, consultorHistoricoId);
+    const consultorEscolhido = await selecionarConsultorDistribuicao(
+      supabaseUrl,
+      serviceKey,
+      digisacUrl,
+      digisacToken,
+      config,
+      consultorHistoricoId
+    );
 
     if (gatilho) {
       novoStatus = 'humano_assumiu';
@@ -587,7 +726,13 @@ serve(async (req: Request) => {
         return { role: m.autor === 'cliente' ? 'user' : 'model', parts };
       });
 
-      const systemPrompt = montarSystemPrompt(config, dadosBase, consultorEscolhido.nomeConsultor, clienteVipNome || undefined);
+      const systemPrompt = montarSystemPrompt(
+        config,
+        dadosBase,
+        consultorEscolhido.nomeConsultor,
+        clienteVipNome || undefined,
+        consultorEscolhido.temOnline
+      );
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`;
       const geminiResp = await fetch(endpoint, {
         method: 'POST',
@@ -681,7 +826,10 @@ serve(async (req: Request) => {
         digisacToken,
         evento.contactId,
         config.digisac_departamento_vendas_id,
-        `🤖 PaxFlow Claudia: Lead qualificado para ${destinosLista.join(' / ')}! Consultor atribuído: ${consultorEscolhido.nomeConsultor}. ${resumoNota}`
+        consultorEscolhido.temOnline
+          ? `🤖 PaxFlow Claudia: Lead qualificado para ${destinosLista.join(' / ')}! Consultor atribuído (ONLINE): ${consultorEscolhido.nomeConsultor}. ${resumoNota}`
+          : `🤖 PaxFlow Claudia: Lead qualificado para ${destinosLista.join(' / ')} (sem consultor online no momento — enviado para fila aberta). ${resumoNota}`,
+        consultorEscolhido.temOnline ? consultorEscolhido.digisacUserId : null
       );
     } else if (novoStatus === 'transferido_pos_venda') {
       await transferirTicketDigisac(
@@ -697,7 +845,8 @@ serve(async (req: Request) => {
         digisacToken,
         evento.contactId,
         config.digisac_departamento_vendas_id,
-        `🤖 PaxFlow Claudia: Transbordo para atendimento humano (${motivoTransbordo || novoStatus}).`
+        `🤖 PaxFlow Claudia: Transbordo para atendimento humano (${motivoTransbordo || novoStatus}).${consultorEscolhido.temOnline ? ` Consultor online: ${consultorEscolhido.nomeConsultor}.` : ''}`,
+        consultorEscolhido.temOnline ? consultorEscolhido.digisacUserId : null
       );
     }
 
@@ -732,6 +881,8 @@ serve(async (req: Request) => {
       atendimentoId,
       orcamentosCriadosIds,
       consultor: consultorEscolhido.nomeConsultor,
+      digisacUserId: consultorEscolhido.digisacUserId,
+      temConsultorOnline: consultorEscolhido.temOnline,
     });
   } catch (err: any) {
     console.error('[claudia-webhook] Erro fatal:', err);

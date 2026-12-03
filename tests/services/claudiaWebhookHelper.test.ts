@@ -3,7 +3,9 @@ import {
   normalizarTelefoneDigisac,
   telefoneEstaNaWhitelist,
   classificarEventoDigisac,
-  estaDentroDoExpedienteBr
+  estaDentroDoExpedienteBr,
+  filtrarUsuariosOnlineDigisac,
+  selecionarConsultorOnlineDigisac
 } from '../../src/utils/claudiaWebhookHelper';
 
 describe('claudiaWebhookHelper (Testes Subcutâneos do Webhook Digisac)', () => {
@@ -118,5 +120,78 @@ describe('claudiaWebhookHelper (Testes Subcutâneos do Webhook Digisac)', () => 
     expect(emExpediente).toBe(true);
     expect(foraNoite).toBe(false);
     expect(foraDomingo).toBe(false);
+  });
+
+  it('filtrarUsuariosOnlineDigisac deve retornar apenas usuários ativos online no departamento de Vendas', () => {
+    // Setup
+    const deptVendas = 'dep-consultores';
+    const deptOp = 'dep-operacional';
+    const usuariosDigisac = [
+      { id: 'u1', name: 'Guto', email: 'guto@agaxtur.com.br', status: 'online', departments: [{ id: deptVendas }] },
+      { id: 'u2', name: 'Rafael', email: 'rafael@agaxtur.com.br', status: 'offline', clientsStatus: { web: 'offline', app: 'offline' }, departments: [{ id: deptVendas }] },
+      { id: 'u3', name: 'Operacional', email: 'op@agaxtur.com.br', status: 'online', departments: [{ id: deptOp }] },
+      { id: 'u4', name: 'Arquivado', email: 'arq@agaxtur.com.br', status: 'online', archivedAt: '2026-01-01', departments: [{ id: deptVendas }] }
+    ];
+
+    // Action
+    const onlineVendas = filtrarUsuariosOnlineDigisac(usuariosDigisac, deptVendas);
+
+    // Assert
+    expect(onlineVendas).toHaveLength(1);
+    expect(onlineVendas[0].id).toBe('u1');
+    expect(onlineVendas[0].name).toBe('Guto');
+  });
+
+  it('selecionarConsultorOnlineDigisac deve ignorar consultor VIP offline e distribuir via roleta apenas entre usuários online no Digisac', () => {
+    // Setup
+    const digisacOnline = [
+      { id: 'dig-guto', name: 'Guto Brassaroto', email: 'atendimento2@agaxtur.com.br', status: 'online', departmentIds: ['dep-consultores'] },
+      { id: 'dig-maria', name: 'Maria Carvalho', email: 'atendimento1@agaxtur.com.br', status: 'online', departmentIds: ['dep-consultores'] }
+    ];
+    const perfisPaxflow = [
+      { id: 'pax-vip-off', nome: 'Rafael Sousa', email: 'atendimento4@agaxtur.com.br', role: 'consultor', participa_escala: true },
+      { id: 'pax-guto', nome: 'Guto Brassaroto', email: 'atendimento2@agaxtur.com.br', role: 'consultor', participa_escala: true },
+      { id: 'pax-maria', nome: 'Maria Carvalho', email: 'atendimento1@agaxtur.com.br', role: 'consultor', participa_escala: true }
+    ];
+    const nomesEscaladosHoje = new Set(['guto brassaroto', 'maria carvalho']);
+    const contagemCarga = { 'pax-guto': 3, 'pax-maria': 1 };
+
+    // Action
+    const escolhido = selecionarConsultorOnlineDigisac({
+      digisacOnline,
+      perfisPaxflow,
+      nomesEscaladosHoje,
+      contagemCarga,
+      consultorHistoricoId: 'pax-vip-off',
+      regraDistribuicao: 'roleta_escala'
+    });
+
+    // Assert
+    expect(escolhido.temOnline).toBe(true);
+    expect(escolhido.consultorId).toBe('pax-maria');
+    expect(escolhido.digisacUserId).toBe('dig-maria');
+    expect(escolhido.nomeConsultor).toBe('Maria Carvalho');
+  });
+
+  it('selecionarConsultorOnlineDigisac deve retornar temOnline=false e digisacUserId=null quando ninguém estiver online no Digisac', () => {
+    // Setup
+    const perfisPaxflow = [
+      { id: 'pax-guto', nome: 'Guto Brassaroto', email: 'atendimento2@agaxtur.com.br', role: 'consultor', participa_escala: true }
+    ];
+
+    // Action
+    const escolhido = selecionarConsultorOnlineDigisac({
+      digisacOnline: [],
+      perfisPaxflow,
+      nomesEscaladosHoje: new Set(['guto brassaroto']),
+      contagemCarga: {},
+      consultorHistoricoId: 'pax-guto',
+      regraDistribuicao: 'roleta_escala'
+    });
+
+    // Assert
+    expect(escolhido.temOnline).toBe(false);
+    expect(escolhido.digisacUserId).toBeNull();
+    expect(escolhido.consultorId).toBeNull();
   });
 });
