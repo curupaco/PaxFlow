@@ -2,9 +2,11 @@ import {
   CLAUDIA_CONFIG_PADRAO,
   ClaudiaConfigService
 } from '../../services/claudiaConfigService';
+import { ClaudiaHandoffService } from '../../services/claudiaHandoffService';
 import { showCustomAlert } from '../../services/dialog';
 import {
   ClaudiaConfig,
+  ClaudiaDepartamentoDigisac,
   ClaudiaModoOperacao,
   ClaudiaNivelEmojis,
   ClaudiaRegimeHorario,
@@ -19,16 +21,29 @@ export class ClaudiaConfigTabView {
   private config: ClaudiaConfig = { ...CLAUDIA_CONFIG_PADRAO };
   private simulacao: ClaudiaSimulacaoEstado = ClaudiaConfigService.criarEstadoInicialSimulacao(CLAUDIA_CONFIG_PADRAO);
   private usuarioId: string = '';
+  private digisacDomain: string = '';
+  private digisacToken: string = '';
+  private departamentosDigisac: ClaudiaDepartamentoDigisac[] = [];
   private carregado: boolean = false;
   private erroSchema: string | null = null;
+  private modoMotorPlayground: 'local' | 'ia_real' = 'local';
+  private carregandoIA: boolean = false;
+  private erroIA: string | null = null;
+  private ultimoModeloIA: string = 'gemini-2.5-flash-lite';
+  private tokensSessaoIA: number = 0;
+  private custoSessaoUsdIA: number = 0;
   private onRequestReRender: () => void;
 
   constructor(onRequestReRender: () => void) {
     this.onRequestReRender = onRequestReRender;
   }
 
-  public async carregar(usuarioId: string): Promise<void> {
+  public async carregar(usuarioId: string, digisacCreds?: { domain?: string; token?: string }): Promise<void> {
     this.usuarioId = usuarioId;
+    if (digisacCreds) {
+      this.digisacDomain = digisacCreds.domain || '';
+      this.digisacToken = digisacCreds.token || '';
+    }
     if (this.carregado) return;
     try {
       this.config = await ClaudiaConfigService.obterConfiguracao();
@@ -339,19 +354,19 @@ export class ClaudiaConfigTabView {
             </div>
           </div>
 
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <span class="text-xs text-slate-500 dark:text-slate-400">
+              ${this.departamentosDigisac.length > 0 ? `✅ <strong>${this.departamentosDigisac.length}</strong> departamento(s) carregado(s) do Digisac.` : 'Clique para puxar automaticamente as filas cadastradas no painel do Digisac.'}
+            </span>
+            <button type="button" id="btn-claudia-sync-digisac" class="h-[42px] px-4 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100 transition cursor-pointer shrink-0 flex items-center gap-1.5">
+              <span>🔍</span> Sincronizar Filas do Digisac
+            </button>
+          </div>
+
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <div>
-              <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">ID Fila Entrada / Triagem IA</label>
-              <input type="text" id="claudia-dep-triagem" value="${escapeHtml(c.digisac_departamento_triagem_id || '')}" placeholder="Será preenchido na Fase 2" class="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">ID Fila Comercial / Vendas</label>
-              <input type="text" id="claudia-dep-vendas" value="${escapeHtml(c.digisac_departamento_vendas_id || '')}" placeholder="Será preenchido na Fase 2" class="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">ID Fila Pós-Venda / Suporte</label>
-              <input type="text" id="claudia-dep-posvenda" value="${escapeHtml(c.digisac_departamento_pos_venda_id || '')}" placeholder="Será preenchido na Fase 2" class="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono" />
-            </div>
+            ${this.renderCampoFilaDigisac('claudia-dep-triagem', 'ID Fila Entrada / Triagem IA', c.digisac_departamento_triagem_id || '')}
+            ${this.renderCampoFilaDigisac('claudia-dep-vendas', 'ID Fila Comercial / Vendas', c.digisac_departamento_vendas_id || '')}
+            ${this.renderCampoFilaDigisac('claudia-dep-posvenda', 'ID Fila Pós-Venda / Suporte', c.digisac_departamento_pos_venda_id || '')}
           </div>
         </section>
 
@@ -366,9 +381,23 @@ export class ClaudiaConfigTabView {
                 Teste o tom de voz, extração de JSON, guardrails e criação de card no Kanban sem acionar o WhatsApp real.
               </p>
             </div>
-            <button type="button" id="claudia-sim-reset" class="h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer shrink-0">
-              🔄 Reiniciar Conversa
-            </button>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <div class="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-1 gap-1">
+                <button type="button" id="btn-claudia-motor-local" class="h-[34px] px-3 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  this.modoMotorPlayground === 'local'
+                    ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'
+                }">🧪 Simulador Local (Grátis)</button>
+                <button type="button" id="btn-claudia-motor-ia" class="h-[34px] px-3 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  this.modoMotorPlayground === 'ia_real'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'
+                }">✨ IA Real (Gemini)</button>
+              </div>
+              <button type="button" id="claudia-sim-reset" class="h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold hover:bg-slate-100 cursor-pointer shrink-0">
+                🔄 Reiniciar Conversa
+              </button>
+            </div>
           </div>
 
           <div class="flex flex-wrap gap-2">
@@ -382,10 +411,25 @@ export class ClaudiaConfigTabView {
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <!-- Chat do Simulador -->
             <div class="lg:col-span-7 flex flex-col border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-slate-50/70 dark:bg-slate-950/50">
-              <div class="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold">
+              <div class="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
                 <span class="text-slate-700 dark:text-slate-200">Status: <strong class="uppercase text-indigo-600 dark:text-indigo-400">${escapeHtml(this.simulacao.status)}</strong></span>
-                <span class="text-slate-500">Turnos: <strong>${this.simulacao.turnos_ia_count} / ${c.max_turnos_triagem}</strong></span>
+                <div class="flex items-center gap-3">
+                  ${
+                    this.modoMotorPlayground === 'ia_real'
+                      ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 text-[10px]">✨ ${escapeHtml(this.ultimoModeloIA)} · ${this.tokensSessaoIA} tokens · ~US$ ${this.custoSessaoUsdIA.toFixed(5)}</span>`
+                      : ''
+                  }
+                  <span class="text-slate-500">Turnos: <strong>${this.simulacao.turnos_ia_count} / ${c.max_turnos_triagem}</strong></span>
+                </div>
               </div>
+
+              ${
+                this.erroIA
+                  ? `<div class="mx-4 mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium">
+                      <strong>⚠️ Falha na IA Real (claudia-ai):</strong> ${escapeHtml(this.erroIA)}
+                    </div>`
+                  : ''
+              }
 
               <div id="claudia-sim-mensagens" class="p-4 space-y-3 h-72 overflow-y-auto custom-scrollbar">
                 ${this.simulacao.historico_mensagens.map(m => {
@@ -409,9 +453,9 @@ export class ClaudiaConfigTabView {
               </div>
 
               <form id="claudia-sim-form" class="p-3 bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 flex items-center gap-2">
-                <input type="text" id="claudia-sim-input" placeholder="Digite como se fosse o cliente no WhatsApp..." class="flex-1 h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium" />
-                <button type="submit" class="h-[42px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-md shadow-indigo-600/15 transition active:scale-95 cursor-pointer shrink-0">
-                  Enviar
+                <input type="text" id="claudia-sim-input" ${this.carregandoIA ? 'disabled' : ''} placeholder="Digite como se fosse o cliente no WhatsApp..." class="flex-1 h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium disabled:opacity-60" />
+                <button type="submit" ${this.carregandoIA ? 'disabled' : ''} class="h-[42px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-md shadow-indigo-600/15 transition active:scale-95 cursor-pointer shrink-0 disabled:opacity-60">
+                  ${this.carregandoIA ? '⏳ Pensando...' : 'Enviar'}
                 </button>
               </form>
             </div>
@@ -461,6 +505,26 @@ export class ClaudiaConfigTabView {
         <span class="text-xs font-bold text-slate-700 dark:text-slate-200">${label}</span>
         <input type="checkbox" id="${id}" ${checked ? 'checked' : ''} class="w-4 h-4 accent-indigo-600 rounded cursor-pointer shrink-0" />
       </label>
+    `;
+  }
+
+  private renderCampoFilaDigisac(id: string, label: string, valorAtual: string): string {
+    if (this.departamentosDigisac.length > 0) {
+      return `
+        <div>
+          <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">${label}</label>
+          <select id="${id}" class="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold">
+            <option value="">Selecione a fila...</option>
+            ${this.departamentosDigisac.map(d => `<option value="${escapeHtml(d.id)}" ${d.id === valorAtual ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')}
+          </select>
+        </div>
+      `;
+    }
+    return `
+      <div>
+        <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">${label}</label>
+        <input type="text" id="${id}" value="${escapeHtml(valorAtual)}" placeholder="Sincronize ou cole o ID da fila" class="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono" />
+      </div>
     `;
   }
 
@@ -595,15 +659,60 @@ export class ClaudiaConfigTabView {
       this.onRequestReRender();
     });
 
-    // Eventos do Simulador Playground
-    const enviarMensagemSim = (texto: string) => {
-      if (!texto.trim()) return;
+    // Alternador de Motor do Playground (Simulador Local vs IA Real Gemini)
+    document.getElementById('btn-claudia-motor-local')?.addEventListener('click', () => {
       this.lerCamposFormularioParaEstado();
-      this.simulacao = ClaudiaConfigService.processarMensagemSimulador({
+      this.modoMotorPlayground = 'local';
+      this.erroIA = null;
+      this.onRequestReRender();
+    });
+
+    document.getElementById('btn-claudia-motor-ia')?.addEventListener('click', () => {
+      this.lerCamposFormularioParaEstado();
+      this.modoMotorPlayground = 'ia_real';
+      this.erroIA = null;
+      this.onRequestReRender();
+    });
+
+    // Eventos do Simulador Playground
+    const enviarMensagemSim = async (texto: string) => {
+      if (!texto.trim() || this.carregandoIA) return;
+      this.lerCamposFormularioParaEstado();
+
+      if (this.modoMotorPlayground === 'local') {
+        this.simulacao = ClaudiaConfigService.processarMensagemSimulador({
+          mensagem: texto,
+          config: this.config,
+          estadoAtual: this.simulacao
+        });
+        this.onRequestReRender();
+        const box = document.getElementById('claudia-sim-mensagens');
+        if (box) box.scrollTop = box.scrollHeight;
+        return;
+      }
+
+      this.carregandoIA = true;
+      this.erroIA = null;
+      this.onRequestReRender();
+
+      const res = await ClaudiaConfigService.processarMensagemComIA({
         mensagem: texto,
         config: this.config,
         estadoAtual: this.simulacao
       });
+
+      this.carregandoIA = false;
+      if (res.sucesso && res.estado) {
+        this.simulacao = res.estado;
+        if (res.meta) {
+          this.ultimoModeloIA = res.meta.model || this.ultimoModeloIA;
+          this.tokensSessaoIA += res.meta.totalTokens || 0;
+          this.custoSessaoUsdIA += res.meta.custoEstimadoUsd || 0;
+        }
+      } else {
+        this.erroIA = res.erro || 'Não foi possível obter resposta da Edge Function claudia-ai.';
+      }
+
       this.onRequestReRender();
       const box = document.getElementById('claudia-sim-mensagens');
       if (box) box.scrollTop = box.scrollHeight;
@@ -612,7 +721,7 @@ export class ClaudiaConfigTabView {
     document.getElementById('claudia-sim-form')?.addEventListener('submit', e => {
       e.preventDefault();
       const input = document.getElementById('claudia-sim-input') as HTMLInputElement | null;
-      enviarMensagemSim(input?.value || '');
+      void enviarMensagemSim(input?.value || '');
     });
 
     document.querySelectorAll('.btn-claudia-cenario').forEach(btn => {
@@ -620,13 +729,17 @@ export class ClaudiaConfigTabView {
         const msg = btn.getAttribute('data-cenario') || '';
         this.lerCamposFormularioParaEstado();
         this.simulacao = ClaudiaConfigService.criarEstadoInicialSimulacao(this.config);
-        enviarMensagemSim(msg);
+        this.erroIA = null;
+        void enviarMensagemSim(msg);
       });
     });
 
     document.getElementById('claudia-sim-reset')?.addEventListener('click', () => {
       this.lerCamposFormularioParaEstado();
       this.simulacao = ClaudiaConfigService.criarEstadoInicialSimulacao(this.config);
+      this.erroIA = null;
+      this.tokensSessaoIA = 0;
+      this.custoSessaoUsdIA = 0;
       this.onRequestReRender();
     });
 
@@ -644,6 +757,26 @@ export class ClaudiaConfigTabView {
       } else {
         await showCustomAlert(res.erro || 'Erro ao simular handoff no Kanban.', 'Erro');
       }
+    });
+
+    document.getElementById('btn-claudia-sync-digisac')?.addEventListener('click', async () => {
+      this.lerCamposFormularioParaEstado();
+      const btn = document.getElementById('btn-claudia-sync-digisac') as HTMLButtonElement | null;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sincronizando...';
+      }
+      const res = await ClaudiaHandoffService.listarDepartamentosDigisac({
+        domain: this.digisacDomain,
+        token: this.digisacToken
+      });
+      if (res.sucesso) {
+        this.departamentosDigisac = res.departamentos;
+        await showCustomAlert(`${res.departamentos.length} departamento(s) sincronizado(s) com sucesso do Digisac!`, 'Digisac Sincronizado');
+      } else {
+        await showCustomAlert(res.erro || 'Não foi possível listar departamentos do Digisac.', 'Atenção');
+      }
+      this.onRequestReRender();
     });
   }
 }

@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import {
+  ClaudiaAiUsageMeta,
   ClaudiaConfig,
   ClaudiaDadosColetados,
   ClaudiaMensagemItem,
@@ -739,6 +740,60 @@ export class ClaudiaConfigService {
         sucesso: false,
         orcamentosCriadosIds: [],
         erro: err.message || 'Erro ao criar orçamento simulado no Kanban'
+      };
+    }
+  }
+
+  /**
+   * Processa uma rodada de conversa no Playground usando a Edge Function `claudia-ai` (Gemini API).
+   * Fail-Fast Transparente: não faz fallback silencioso para o simulador local.
+   */
+  public static async processarMensagemComIA(params: {
+    mensagem: string;
+    config: ClaudiaConfig;
+    estadoAtual: ClaudiaSimulacaoEstado;
+    nomeConsultorEscala?: string;
+  }): Promise<{
+    sucesso: boolean;
+    estado?: ClaudiaSimulacaoEstado;
+    meta?: ClaudiaAiUsageMeta;
+    erro?: string;
+  }> {
+    try {
+      const { data, error } = await supabase.functions.invoke('claudia-ai', {
+        body: {
+          action: 'chat',
+          mensagem: params.mensagem,
+          config: params.config,
+          estadoAtual: params.estadoAtual,
+          nomeConsultorEscala: params.nomeConsultorEscala || 'Especialista da Escala'
+        }
+      });
+
+      if (error) {
+        return {
+          sucesso: false,
+          erro: error.message || 'Falha ao invocar a Edge Function claudia-ai.'
+        };
+      }
+
+      if (!data?.success || !data?.estado) {
+        return {
+          sucesso: false,
+          erro: data?.error || 'A Edge Function claudia-ai não retornou um estado válido.'
+        };
+      }
+
+      return {
+        sucesso: true,
+        estado: data.estado as ClaudiaSimulacaoEstado,
+        meta: data.meta as ClaudiaAiUsageMeta | undefined
+      };
+    } catch (err: any) {
+      console.error('[ClaudiaConfigService] Erro ao processar mensagem com IA real:', err);
+      return {
+        sucesso: false,
+        erro: err?.message || 'Erro ao conectar com a Edge Function claudia-ai.'
       };
     }
   }

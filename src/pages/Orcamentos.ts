@@ -1,7 +1,9 @@
 import { supabase, getSessaoAtual } from '../services/supabase';
 import { uploadDocumentoCliente } from '../services/googleDrive';
-import { Orcamento, PerfilConsultor, ConvertToTripOptions, OrigemLead } from '../types';
+import { Orcamento, PerfilConsultor, ConvertToTripOptions, OrigemLead, ClaudiaAtendimentoRecord } from '../types';
 import { OrcamentosService } from '../services/orcamentosService';
+import { ClaudiaHandoffService } from '../services/claudiaHandoffService';
+import { ClaudiaHistoricoModal } from '../components/orcamentos/ClaudiaHistoricoModal';
 import { ClienteSearchService } from '../services/clienteSearchService';
 import { DestinosAutocomplete } from '../components/DestinosAutocomplete';
 import { VerNotasModal } from '../components/orcamentos/VerNotasModal';
@@ -43,6 +45,7 @@ export class OrcamentosPage {
   private isFallbackMode: boolean = false;
   private realtimeChannel: any = null;
   private settings: any = null;
+  private claudiaAtendimentosMap: Record<string, ClaudiaAtendimentoRecord> = {};
   private buscaTermo: string = '';
   private selectedConsultantId: string = 'todos';
   private filterConcluido: 'todos' | 'fechada' | 'desistencia' = 'todos';
@@ -259,6 +262,14 @@ export class OrcamentosPage {
     try {
       const carregarTodos = incluirTodos !== undefined ? incluirTodos : this.showAllConcluded;
       this.orcamentos = await OrcamentosService.loadOrcamentos(this.user, this.perfil, { incluirTodosConcluidos: carregarTodos });
+      try {
+        this.claudiaAtendimentosMap = await ClaudiaHandoffService.listarAtendimentosPorOrcamentos(
+          this.orcamentos.map(o => o.id)
+        );
+      } catch (claudiaErr) {
+        console.warn('Aviso ao consultar histórico da Claudia:', claudiaErr);
+        this.claudiaAtendimentosMap = {};
+      }
       this.isFallbackMode = false;
     } catch (err: any) {
       console.error('Erro ao carregar orçamentos do Supabase:', err.message);
@@ -586,6 +597,53 @@ export class OrcamentosPage {
         e.preventDefault();
         const id = (btn as HTMLElement).dataset.id;
         if (id) this.openVerNotasModal(id);
+      });
+    });
+
+    // Botões da Claudia™ (Ver Histórico da Triagem & Assumir Atendimento)
+    this.container.querySelectorAll('[data-action="claudia-historico"]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const id = (btn as HTMLElement).dataset.id;
+        if (!id) return;
+        const orc = this.orcamentos.find(o => o.id === id);
+        const atend = this.claudiaAtendimentosMap[id];
+        if (orc && atend) {
+          ClaudiaHistoricoModal.open({
+            atendimento: atend,
+            orcamento: orc,
+            usuarioId: this.user?.id || '',
+            usuarioNome: this.perfil?.nome,
+            onAssumido: async () => {
+              atend.status = 'humano_assumiu';
+              this.render();
+            }
+          });
+        }
+      });
+    });
+
+    this.container.querySelectorAll('[data-action="claudia-assumir"]').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const id = (btn as HTMLElement).dataset.id;
+        if (!id) return;
+        const atend = this.claudiaAtendimentosMap[id];
+        if (!atend) return;
+        const res = await ClaudiaHandoffService.assumirAtendimentoHumano({
+          atendimentoId: atend.id,
+          usuarioId: this.user?.id || '',
+          usuarioNome: this.perfil?.nome
+        });
+        if (res.sucesso) {
+          atend.status = 'humano_assumiu';
+          this.showToast('Claudia pausada! Você assumiu este atendimento.', 'success');
+          this.render();
+        } else {
+          this.showToast(res.erro || 'Erro ao assumir atendimento.', 'error');
+        }
       });
     });
 
@@ -1251,6 +1309,36 @@ export class OrcamentosPage {
             ${o.tags.map(t => `<span class="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded font-black text-[9px] uppercase tracking-wide border border-slate-200/20 dark:border-slate-800/20">${t}</span>`).join('')}
           </div>
         ` : ''}
+
+        <!-- Bloco Claudia™ (Cheat Sheet + Histórico + Assumir Atendimento) -->
+        ${(() => {
+          const atendClaudia = this.claudiaAtendimentosMap[o.id];
+          if (!atendClaudia) return '';
+          const cs = atendClaudia.dados_coletados?.cheat_sheet;
+          const resumoCs = [cs?.ocasiao, cs?.perfil_compra, cs?.alerta_documental].filter(Boolean).join(' • ');
+          const jaAssumido = atendClaudia.status === 'humano_assumiu';
+          return `
+            <div class="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/50 space-y-2">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">🤖 Triagem Claudia™</span>
+                ${jaAssumido
+                  ? `<span class="text-[9px] font-black text-emerald-600 dark:text-emerald-400">✓ Humano Assumiu</span>`
+                  : `<span class="text-[9px] font-bold text-indigo-500 uppercase">${atendClaudia.turnos_ia_count || 0} turno(s)</span>`}
+              </div>
+              ${resumoCs ? `<p class="text-[10px] text-slate-600 dark:text-slate-300 font-semibold leading-snug line-clamp-2">${resumoCs}</p>` : ''}
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-action="claudia-historico" data-id="${o.id}" class="flex-1 py-1 px-2 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200/80 dark:border-indigo-800 text-[10px] font-black text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 cursor-pointer">
+                  📜 Histórico
+                </button>
+                ${!jaAssumido ? `
+                  <button type="button" data-action="claudia-assumir" data-id="${o.id}" class="flex-1 py-1 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[10px] font-black text-white cursor-pointer">
+                    🙋 Assumir
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        })()}
 
         <!-- Histórico e Contador na Coluna AGUARDANDO -->
         ${o.status === 'AGUARDANDO' ? `

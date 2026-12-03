@@ -14,6 +14,7 @@ export type RelatorioTab =
   | 'riscopreditivo'
   | 'metas_campanhas'
   | 'segmentacao_campanhas'
+  | 'claudia_ia'
   | 'satisfacao';
 
 export const RELATORIOS_PERMITIDOS_CONSULTOR: readonly RelatorioTab[] = [
@@ -157,6 +158,7 @@ export class RelatoriosShellView {
                   ${isAdmin ? `<option value="origens" ${activeTab === 'origens' ? 'selected' : ''}>📢 Origem de Leads</option>` : ''}
                   ${isAdmin ? `<option value="previsoes" ${activeTab === 'previsoes' ? 'selected' : ''}>🔮 Previsões Preditivas</option>` : ''}
                   ${isAdmin ? `<option value="riscopreditivo" ${activeTab === 'riscopreditivo' ? 'selected' : ''}>🚨 Previsão de Risco & Churn</option>` : ''}
+                  ${isAdmin ? `<option value="claudia_ia" ${activeTab === 'claudia_ia' ? 'selected' : ''}>🤖 Claudia (Triagem IA)</option>` : ''}
                 </optgroup>
                 <optgroup label="💰 FINANCEIRO & AUDITORIA">
                   <option value="faturamento" ${activeTab === 'faturamento' ? 'selected' : ''}>💰 Faturamento</option>
@@ -231,6 +233,9 @@ export class RelatoriosShellView {
                   </button>
                   <button data-tab="riscopreditivo" title="Gestão Comercial: Previsão de Risco & Churn" class="w-10 h-10 rounded-xl flex items-center justify-center text-base transition ${activeTab === 'riscopreditivo' ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-black shadow-xs ring-2 ring-indigo-500/20' : 'text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'}">
                     🚨
+                  </button>
+                  <button data-tab="claudia_ia" title="Gestão Comercial: Claudia (Triagem IA)" class="w-10 h-10 rounded-xl flex items-center justify-center text-base transition ${activeTab === 'claudia_ia' ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-black shadow-xs ring-2 ring-indigo-500/20' : 'text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'}">
+                    🤖
                   </button>
                 ` : ''}
               </div>
@@ -345,6 +350,9 @@ export class RelatoriosShellView {
                     </button>
                     <button data-tab="riscopreditivo" class="w-full text-left px-3 py-2 rounded-xl text-xs font-black transition select-none flex items-center gap-2 border-l-4 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer ${activeTab === 'riscopreditivo' ? 'report-tab-active' : 'text-slate-500'}">
                       🚨 Previsão de Risco & Churn
+                    </button>
+                    <button data-tab="claudia_ia" class="w-full text-left px-3 py-2 rounded-xl text-xs font-black transition select-none flex items-center gap-2 border-l-4 border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer ${activeTab === 'claudia_ia' ? 'report-tab-active' : 'text-slate-500'}">
+                      🤖 Claudia (Triagem IA)
                     </button>
                   ` : ''}
                 </div>

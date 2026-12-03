@@ -4,7 +4,10 @@ import { supabase } from '../../src/services/supabase';
 
 vi.mock('../../src/services/supabase', () => ({
   supabase: {
-    from: vi.fn()
+    from: vi.fn(),
+    functions: {
+      invoke: vi.fn()
+    }
   }
 }));
 
@@ -232,5 +235,86 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
     expect(handoffRes.sucesso).toBe(true);
     expect(handoffRes.orcamentosCriadosIds).toEqual(['orc-sim-1', 'orc-sim-2']);
     expect(insertsOrcamentos.map(o => o.destino)).toEqual(['Cancun', 'Maceió']);
+  });
+
+  it('processarMensagemComIA deve invocar a Edge Function claudia-ai e retornar novo estado com telemetria de tokens e custo', async () => {
+    // Setup
+    const estado0 = ClaudiaConfigService.criarEstadoInicialSimulacao(CLAUDIA_CONFIG_PADRAO);
+    const estadoRetornado = {
+      ...estado0,
+      turnos_ia_count: 1,
+      dados_coletados: {
+        ...estado0.dados_coletados,
+        destino: 'Cancun',
+        dados_faltantes: ['periodo_estimado', 'quantidade_adultos', 'nome']
+      },
+      historico_mensagens: [
+        ...estado0.historico_mensagens,
+        { autor: 'cliente' as const, texto: 'Quero ir para Cancun', timestamp: '2026-12-03T00:00:00Z' },
+        { autor: 'claudia' as const, texto: 'Que ótimo destino! Para qual mês você planeja?', timestamp: '2026-12-03T00:00:01Z' }
+      ]
+    };
+    vi.mocked(supabase.functions.invoke).mockResolvedValue({
+      data: {
+        success: true,
+        estado: estadoRetornado,
+        meta: {
+          model: 'gemini-2.5-flash-lite',
+          promptTokens: 210,
+          candidatesTokens: 45,
+          totalTokens: 255,
+          custoEstimadoUsd: 0.000039
+        }
+      },
+      error: null
+    } as any);
+
+    // Action
+    const res = await ClaudiaConfigService.processarMensagemComIA({
+      mensagem: 'Quero ir para Cancun',
+      config: CLAUDIA_CONFIG_PADRAO,
+      estadoAtual: estado0,
+      nomeConsultorEscala: 'Ana'
+    });
+
+    // Assert
+    expect(supabase.functions.invoke).toHaveBeenCalledWith(
+      'claudia-ai',
+      expect.objectContaining({
+        body: expect.objectContaining({
+          action: 'chat',
+          mensagem: 'Quero ir para Cancun',
+          nomeConsultorEscala: 'Ana'
+        })
+      })
+    );
+    expect(res.sucesso).toBe(true);
+    expect(res.estado?.dados_coletados.destino).toBe('Cancun');
+    expect(res.meta?.totalTokens).toBe(255);
+    expect(res.meta?.model).toBe('gemini-2.5-flash-lite');
+  });
+
+  it('processarMensagemComIA deve operar em Fail-Fast transparente quando a Edge Function retornar erro ou Secret ausente', async () => {
+    // Setup
+    const estado0 = ClaudiaConfigService.criarEstadoInicialSimulacao(CLAUDIA_CONFIG_PADRAO);
+    vi.mocked(supabase.functions.invoke).mockResolvedValue({
+      data: {
+        success: false,
+        error: 'Secret GEMINI_API_KEY não configurado nas Edge Functions do Supabase.'
+      },
+      error: null
+    } as any);
+
+    // Action
+    const res = await ClaudiaConfigService.processarMensagemComIA({
+      mensagem: 'Olá',
+      config: CLAUDIA_CONFIG_PADRAO,
+      estadoAtual: estado0
+    });
+
+    // Assert
+    expect(res.sucesso).toBe(false);
+    expect(res.estado).toBeUndefined();
+    expect(res.erro).toContain('GEMINI_API_KEY');
   });
 });

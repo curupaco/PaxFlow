@@ -158,7 +158,10 @@ export class ConfiguracoesPage {
       // 3. Buscar configurações globais, consultores e governança da Claudia
       await this.loadSettings();
       await this.loadConsultores();
-      await this.claudiaTabView.carregar(this.user.id);
+      await this.claudiaTabView.carregar(this.user.id, {
+        domain: this.settings?.digisac_domain || this.settings?.digisacDomain,
+        token: this.settings?.digisac_token || this.settings?.digisacToken
+      });
 
       // 4. Renderizar interface
       this.render();

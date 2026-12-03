@@ -5,10 +5,12 @@
 // ==========================================
 
 import { supabase } from '../../../services/supabase';
-import { PerfilConsultor } from '../../../types';
+import { ClaudiaAtendimentoRecord, PerfilConsultor } from '../../../types';
+import { ClaudiaHandoffService } from '../../../services/claudiaHandoffService';
 import { obterProgressoNivel, BADGE_DEFINITIONS } from '../../../services/gamification';
 import { EditTravelModal } from '../../dashboard/EditTravelModal';
 import { calcularOrigensLeads } from '../../../controllers/relatoriosController';
+import { escapeHtml } from '../../../utils/textHelper';
 
 export interface RelatoriosInteligenciaContext {
   orcamentos: any[];
@@ -19,6 +21,9 @@ export interface RelatoriosInteligenciaContext {
   locPagamentos: any[];
   locConferencias: any[];
   tiposProduto: any[];
+  claudiaAtendimentos?: ClaudiaAtendimentoRecord[];
+  claudiaIncluirTestes?: boolean;
+  onToggleClaudiaTestes?: (incluir: boolean) => void;
   perfil: PerfilConsultor | null;
   user: any;
   activeTab: string;
@@ -920,6 +925,134 @@ export class RelatoriosInteligenciaView {
         });
       });
     }
+
+    if (activeTab === 'claudia_ia') {
+      document.getElementById('chk-rel-claudia-testes')?.addEventListener('change', (e) => {
+        const checked = (e.target as HTMLInputElement).checked;
+        ctx.onToggleClaudiaTestes?.(checked);
+      });
+
+      document.querySelectorAll('[data-open-claudia-orc-id]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const orcId = btn.getAttribute('data-open-claudia-orc-id');
+          if (orcId) await ctx.abrirModalOrcamento(orcId);
+        });
+      });
+    }
+  }
+
+  // ==========================================
+  // VIEW: PAINEL EXECUTIVO CLAUDIA™ (TRIAGEM IA)
+  // ==========================================
+  public static renderClaudiaIA(data: any, ctx: RelatoriosInteligenciaContext): string {
+    const incluirTestes = ctx.claudiaIncluirTestes !== false;
+    const metricas = ClaudiaHandoffService.calcularMetricasExecutivas({
+      atendimentos: ctx.claudiaAtendimentos || [],
+      orcamentos: data.orcamentos || [],
+      viagens: data.viagens || [],
+      incluirTestes
+    });
+
+    const formatarBRL = (v: number) =>
+      new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+
+    return `
+      <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-6 shadow-sm flex flex-col gap-6 print-full-width animate-fadeIn">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <span>🤖 Painel Executivo — PaxFlow Claudia™ (Triagem IA)</span>
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Conversão de leads, filtragem de curiosos/pós-venda e receita gerada a partir das triagens autônomas.
+            </p>
+          </div>
+          <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+            <input type="checkbox" id="chk-rel-claudia-testes" ${incluirTestes ? 'checked' : ''} class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
+            <span>Incluir sessões de teste / Simulador</span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <div class="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 text-center">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-wider">Contatos Recebidos</p>
+            <p class="text-xl font-black text-slate-800 dark:text-slate-100 mt-1">${metricas.totalContatos}</p>
+          </div>
+          <div class="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 text-center border-l-4 border-l-indigo-500">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-wider">Taxa de Qualificação</p>
+            <p class="text-xl font-black text-indigo-600 dark:text-indigo-400 mt-1">${metricas.taxaConversaoPct}%</p>
+            <p class="text-[10px] text-slate-400 font-semibold">${metricas.totalQualificados} qualificado(s)</p>
+          </div>
+          <div class="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 text-center">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-wider">Filtrados / Pós-Venda</p>
+            <p class="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">${metricas.curiososOuAbandonos + metricas.posVendaTransferidos}</p>
+            <p class="text-[10px] text-slate-400 font-semibold">${metricas.posVendaTransferidos} pós-venda • ${metricas.curiososOuAbandonos} outros</p>
+          </div>
+          <div class="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 text-center">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-wider">Vendas Fechadas</p>
+            <p class="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">${metricas.vendasFechadasCount}</p>
+            <p class="text-[10px] text-slate-400 font-semibold">${metricas.totalOrcamentosVinculados} orçamento(s)</p>
+          </div>
+          <div class="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 text-center border-l-4 border-l-emerald-500">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-wider">Receita Originada</p>
+            <p class="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">${formatarBRL(metricas.receitaFaturada)}</p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto custom-scrollbar scroll-indicator-fade border border-slate-100 dark:border-slate-800 rounded-2xl">
+          <table class="w-full text-left border-collapse text-xs min-w-[760px]">
+            <thead class="text-[9px] uppercase tracking-widest font-black text-slate-400 bg-slate-50 dark:bg-slate-950 border-b border-slate-100 dark:border-slate-800">
+              <tr>
+                <th class="py-3 px-4">Data</th>
+                <th class="py-3 px-3">Canal</th>
+                <th class="py-3 px-3">Cliente</th>
+                <th class="py-3 px-3">Destino(s)</th>
+                <th class="py-3 px-3 text-center">Turnos</th>
+                <th class="py-3 px-3">Status</th>
+                <th class="py-3 px-3">Cheat Sheet</th>
+                <th class="py-3 px-3 w-28 text-center">Ação</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70">
+              ${metricas.atendimentosFiltrados.length === 0 ? `
+                <tr>
+                  <td colspan="8" class="py-10 text-center text-slate-400 font-bold">
+                    Nenhuma sessão registrada no período. Use o Playground em Configurações → Claudia (Triagem IA) para simular atendimentos.
+                  </td>
+                </tr>
+              ` : metricas.atendimentosFiltrados.map(a => {
+                const d = a.dados_coletados || ({} as any);
+                const dest = d.destinos_multiplos?.length ? d.destinos_multiplos.join(', ') : (d.destino || '-');
+                const cs = [d.cheat_sheet?.ocasiao, d.cheat_sheet?.perfil_compra, d.cheat_sheet?.alerta_documental].filter(Boolean).join(' • ') || '-';
+                const dataFmt = a.created_at ? new Date(a.created_at).toLocaleDateString('pt-BR') : '-';
+                return `
+                  <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <td class="py-3 px-4 whitespace-nowrap font-bold text-slate-600 dark:text-slate-300">${dataFmt}</td>
+                    <td class="py-3 px-3 whitespace-nowrap uppercase font-black text-[10px] text-indigo-600 dark:text-indigo-400">
+                      ${escapeHtml(a.canal)}${a.is_teste ? ' (Teste)' : ''}
+                    </td>
+                    <td class="py-3 px-3 font-bold text-slate-800 dark:text-slate-100">${escapeHtml(a.nome_identificado || d.nome || a.identificador_cliente)}</td>
+                    <td class="py-3 px-3 font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(dest)}</td>
+                    <td class="py-3 px-3 text-center font-black">${a.turnos_ia_count || 0}</td>
+                    <td class="py-3 px-3 whitespace-nowrap">
+                      <span class="px-2 py-0.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">${escapeHtml(a.status)}</span>
+                    </td>
+                    <td class="py-3 px-3 text-[11px] text-slate-500 dark:text-slate-400 max-w-xs truncate" title="${escapeHtml(cs)}">${escapeHtml(cs)}</td>
+                    <td class="py-3 px-3 w-28 text-center">
+                      ${a.orcamento_id ? `
+                        <button type="button" data-open-claudia-orc-id="${a.orcamento_id}" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-black cursor-pointer">
+                          Ver Card
+                        </button>
+                      ` : '<span class="text-slate-400">-</span>'}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
   }
 
   // ==========================================

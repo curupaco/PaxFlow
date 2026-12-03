@@ -4,5 +4,7 @@ node_modules/
 dist/
 .DS_Store
 supabase/.temp/
+supabase/.env
+supabase/functions/.env
 coverage/
 public/version.json

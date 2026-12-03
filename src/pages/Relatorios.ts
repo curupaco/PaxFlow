@@ -1,5 +1,6 @@
 import { supabase, getSessaoAtual } from '../services/supabase';
-import { PerfilConsultor, MetaPeriodo, Orcamento } from '../types';
+import { PerfilConsultor, MetaPeriodo, Orcamento, ClaudiaAtendimentoRecord } from '../types';
+import { ClaudiaHandoffService } from '../services/claudiaHandoffService';
 import { InboxService } from '../services/inboxService';
 import { formatIsoDateToBr } from '../utils/masks';import { EditTravelModal } from '../components/dashboard/EditTravelModal';
 import { CommentsService } from '../services/comments';import { confirmUnsavedChanges } from '../components/common/UnsavedChangesModal';import { MetasService } from '../services/metasService';import { VerNotasModal } from '../components/orcamentos/VerNotasModal';import { ViagensDivisoesService } from '../services/viagensDivisoesService';
@@ -57,6 +58,8 @@ export class RelatoriosPage {
   private user: any = null;
   private perfil: PerfilConsultor | null = null;
   private activeTab: RelatorioTab = 'desempenho';
+  private claudiaAtendimentos: ClaudiaAtendimentoRecord[] = [];
+  private claudiaIncluirTestes: boolean = true;
   private metas: MetaPeriodo[] = [];
   private selectedMetaId: string = '';
 
@@ -461,6 +464,13 @@ export class RelatoriosPage {
           })
         : Promise.resolve(this.alertas.length > 0 ? this.alertas : []);
 
+      const pClaudia = this.perfil?.role === 'admin'
+        ? ClaudiaHandoffService.listarAtendimentosRecentes({ incluirTestes: true }).catch(errC => {
+            console.warn('Erro defensivo ao carregar atendimentos Claudia em RelatoriosPage:', errC);
+            return [];
+          })
+        : Promise.resolve([]);
+
       // 2. Executar TODAS as consultas simultaneamente em paralelo via Promise.all!
       const [
         resProfiles,
@@ -479,7 +489,8 @@ export class RelatoriosPage {
         resPresets,
         resDivisoes,
         resViagens,
-        resAlertas
+        resAlertas,
+        resClaudia
       ] = await Promise.all([
         pProfiles,
         pSettings,
@@ -497,10 +508,12 @@ export class RelatoriosPage {
         pPresets,
         pDivisoes,
         pViagens,
-        pAlertas
+        pAlertas,
+        pClaudia
       ]);
 
       // 3. Processar resultados
+      this.claudiaAtendimentos = resClaudia || [];
       this.consultores = resProfiles.data || (this.perfil ? [this.perfil] : []);
 
       if (resSettings.data && resSettings.data.length > 0) {
@@ -894,6 +907,16 @@ export class RelatoriosPage {
       prazoReembolsoDias: this.prazoReembolsoDias,
       showToast: (m, t, err) => this.showToast(m, t, err),
       abrirModalOrcamento: (id: string) => this.abrirModalOrcamento(id),
+      claudiaAtendimentos: this.claudiaAtendimentos,
+      claudiaIncluirTestes: this.claudiaIncluirTestes,
+      onToggleClaudiaTestes: (incluir: boolean) => {
+        this.claudiaIncluirTestes = incluir;
+        const container = document.getElementById('report-view-container');
+        if (container) {
+          container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
+          this.setupEventListeners();
+        }
+      },
       loadData: async () => {
         await this.loadData();
       },
@@ -924,6 +947,8 @@ export class RelatoriosPage {
         return RelatoriosInteligenciaView.renderPrevisoes(data, this.getInteligenciaContext());
       case 'origens':
         return RelatoriosInteligenciaView.renderOrigens(data, this.getInteligenciaContext());
+      case 'claudia_ia':
+        return RelatoriosInteligenciaView.renderClaudiaIA(data, this.getInteligenciaContext());
       case 'auditoria':
         return RelatoriosFinanceiroView.renderAuditoria(data, this.getFinanceiroContext());
       case 'posvenda':
@@ -1095,7 +1120,7 @@ export class RelatoriosPage {
       RelatoriosComercialView.attachEvents(this.activeTab, this.getComercialContext());
     }
 
-    if (['riscopreditivo', 'previsoes', 'origens', 'gamificacao'].includes(this.activeTab)) {
+    if (['riscopreditivo', 'previsoes', 'origens', 'gamificacao', 'claudia_ia'].includes(this.activeTab)) {
       RelatoriosInteligenciaView.attachEvents(this.activeTab, this.getInteligenciaContext());
     }
   }

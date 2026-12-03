@@ -1339,5 +1339,60 @@ export interface ClaudiaSimulacaoEstado {
   motivo_transbordo?: string;
 }
 
+export interface ClaudiaAtendimentoRecord {
+  id: string;
+  canal: 'whatsapp' | 'instagram' | 'simulador_interno';
+  is_teste: boolean;
+  identificador_cliente: string;
+  digisac_ticket_id?: string | null;
+  nome_identificado?: string | null;
+  turnos_ia_count: number;
+  dados_coletados: ClaudiaDadosColetados;
+  historico_mensagens: ClaudiaMensagemItem[];
+  status: ClaudiaStatusAtendimento;
+  motivo_transbordo?: string | null;
+  orcamento_id?: string | null;
+  consultor_atribuido_id?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ClaudiaDiagnosticoCliente {
+  tipo: 'novo_lead' | 'viagem_ativa' | 'vip_recorrente';
+  deveBloquearIA: boolean;
+  motivo: string;
+  cliente?: { id: string; nome: string; telefone?: string; consultor_responsavel_id?: string | null };
+  viagemAtiva?: { id: string; destino: string; status: string; consultor_id?: string | null };
+  consultorSugeridoId?: string | null;
+  tagSugerida?: string;
+}
+
+export interface ClaudiaDepartamentoDigisac {
+  id: string;
+  name: string;
+}
+
+export interface ClaudiaMetricasExecutivas {
+  totalContatos: number;
+  totalQualificados: number;
+  taxaConversaoPct: number;
+  curiososOuAbandonos: number;
+  posVendaTransferidos: number;
+  assumidosHumanos: number;
+  totalOrcamentosVinculados: number;
+  vendasFechadasCount: number;
+  receitaFaturada: number;
+  atendimentosFiltrados: ClaudiaAtendimentoRecord[];
+}
+
+export interface ClaudiaAiUsageMeta {
+  model: string;
+  promptTokens: number;
+  candidatesTokens: number;
+  totalTokens: number;
+  custoEstimadoUsd: number;
+  bypassedLlm?: boolean;
+}
+
 
 

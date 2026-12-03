@@ -228,6 +228,39 @@ serve(async (req: Request) => {
       });
     }
 
+    // Ação 4: Listar Departamentos / Filas do Digisac (usado pela governança da Claudia™)
+    if (action === 'listDepartments') {
+      const url = `${cleanDomain}/api/v1/departments?limit=100`;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      const responseText = await response.text();
+      let resJson: any = {};
+      try { resJson = JSON.parse(responseText); } catch (_) { resJson = { raw: responseText }; }
+
+      if (!response.ok) {
+        return new Response(JSON.stringify({ error: resJson.message || `Digisac HTTP ${response.status}`, details: resJson }), {
+          status: response.status,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const rawList = Array.isArray(resJson) ? resJson : (resJson.data || []);
+      const departments = rawList.map((d: any) => ({
+        id: String(d.id || ''),
+        name: String(d.name || d.title || d.id || 'Departamento')
+      })).filter((d: any) => d.id);
+
+      return new Response(JSON.stringify({ success: true, data: departments }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     return new Response(JSON.stringify({ error: `Ação inválida: ${action}` }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

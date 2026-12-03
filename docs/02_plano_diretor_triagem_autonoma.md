@@ -265,8 +265,10 @@ Para permitir testes exaustivos sem ligar o robô para os clientes reais:
 - [x] Construção do **Simulador "Playground da Claudia"** dentro da tela de Configurações para testar prompts, extração JSON, guardrails e criação de orçamento no Kanban 100% dentro do PaxFlow.
 
 ### Fase 2: Cérebro da Claudia & Link com Digisac / LLM
-- [ ] Desenvolvimento da Edge Function `claudia-webhook` lendo dinamicamente as regras salvas em `public.claudia_config`.
-- [ ] Implementação do botão **"Testar Conexão & Sincronizar Filas Digisac"** na tela de Configurações do PaxFlow para vincular os IDs reais dos departamentos do Digisac.
+- [x] Implementação do botão **"🔍 Sincronizar Filas do Digisac"** na tela de Configurações do PaxFlow (`ClaudiaConfigTabView.ts` + `action: 'listDepartments'` em `digisac-proxy`) para vincular os IDs reais dos departamentos do Digisac.
+- [x] Construção dos blocos internos independentes de chave LLM: motor de regras de proteção de viagem ativa / fidelização VIP e roleta balanceada da escala (`ClaudiaHandoffService`), experiência no Kanban de Orçamentos (Cheat Sheet do vendedor, modal `📜 Histórico` e botão `🙋 Assumir`) e Dashboard Executivo `🤖 Claudia (Triagem IA)` no módulo de Relatórios.
+- [x] Criação da Edge Function `claudia-ai` (`supabase/functions/claudia-ai/index.ts`) conectada à Gemini API (`gemini-2.5-flash-lite` com `x-goog-api-key`) e integrada ao Playground em `Configurações -> Claudia (Triagem IA)` com alternador `Simulador Local` vs `IA Real (Gemini)` e telemetria de tokens/custo.
+- [ ] Desenvolvimento da Edge Function `claudia-webhook` lendo dinamicamente as regras salvas em `public.claudia_config` (aguardando credenciais do webhook Digisac).
 - [ ] Suporte multimodal a texto e áudio (`.ogg`/`.opus`) respeitando a janela de contexto e o limite máximo de turnos configurados.
 
 ### Fase 3: Testes Direcionados em Modo Homologação (Whitelist no WhatsApp Real)
