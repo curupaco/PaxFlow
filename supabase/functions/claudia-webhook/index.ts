@@ -1,0 +1,740 @@
+// @ts-nocheck
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-claudia-secret',
+};
+
+const STATUS_VIAGEM_ATIVA = new Set([
+  'fechado',
+  'confirmada',
+  'pos_venda',
+  'pre_embarque',
+  'em_viagem',
+  'em_andamento',
+  'reembolso_solicitado',
+]);
+
+function jsonResponse(payload: any, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+function normalizarTelefone(raw: string): string {
+  const digitos = String(raw || '').replace(/\D/g, '');
+  if (!digitos) return '';
+  if ((digitos.length === 10 || digitos.length === 11) && !digitos.startsWith('55')) {
+    return `55${digitos}`;
+  }
+  return digitos;
+}
+
+function telefoneNaWhitelist(telefone: string, whitelist: string[]): boolean {
+  const normAlvo = normalizarTelefone(telefone);
+  if (!normAlvo || !Array.isArray(whitelist) || whitelist.length === 0) return false;
+  const sufixoAlvo = normAlvo.slice(-8);
+  return whitelist.some((item: string) => {
+    const normItem = normalizarTelefone(item);
+    if (!normItem) return false;
+    return normItem === normAlvo || (sufixoAlvo.length === 8 && normItem.slice(-8) === sufixoAlvo);
+  });
+}
+
+function estaDentroDoExpedienteBr(agoraUtc: Date, inicioHHMM = '08:30', fimHHMM = '18:30'): boolean {
+  const brDate = new Date(agoraUtc.getTime() - 3 * 60 * 60 * 1000);
+  const dia = brDate.getUTCDay();
+  if (dia === 0 || dia === 6) return false;
+  const [iniH, iniM] = String(inicioHHMM || '08:30').split(':').map(n => Number(n) || 0);
+  const [fimH, fimM] = String(fimHHMM || '18:30').split(':').map(n => Number(n) || 0);
+  const minAtual = brDate.getUTCHours() * 60 + brDate.getUTCMinutes();
+  return minAtual >= iniH * 60 + iniM && minAtual <= fimH * 60 + fimM;
+}
+
+function classificarEventoDigisac(body: any) {
+  if (!body || typeof body !== 'object') {
+    return { tipo: 'ignorar', motivo: 'payload_vazio' };
+  }
+  const eventName = String(body.event || body.type || '').toLowerCase();
+  const data = body.data || body;
+
+  if (eventName && eventName !== 'message.created' && !eventName.includes('message')) {
+    return { tipo: 'ignorar', motivo: `evento_nao_suportado:${eventName}` };
+  }
+  if (data.isGroup === true || data.contact?.isGroup === true) {
+    return { tipo: 'ignorar', motivo: 'mensagem_de_grupo' };
+  }
+
+  const contactId = String(data.contactId || data.contact?.id || '');
+  const ticketId = String(data.ticketId || data.ticket?.id || '');
+  const text = String(data.text || data.body || data.message || '').trim();
+  const origin = String(data.origin || '').toLowerCase();
+  const isFromMe = data.isFromMe === true || data.fromMe === true;
+
+  if (isFromMe) {
+    if (origin === 'bot') {
+      return { tipo: 'ignorar', motivo: 'bot_message', contactId, ticketId, text };
+    }
+    return { tipo: 'intervencao_humana', motivo: 'atendente_respondeu_manualmente', contactId, ticketId, text };
+  }
+
+  const msgType = String(data.type || '').toLowerCase();
+  const fileObj = data.file || (Array.isArray(data.files) ? data.files[0] : null);
+  const mediaUrl = String(fileObj?.url || data.fileUrl || data.mediaUrl || '').trim();
+  const mediaMimeType = String(fileObj?.mimetype || fileObj?.mimeType || data.mimetype || '').trim();
+  const isAudio = msgType === 'ptt' || msgType === 'audio' || msgType === 'voice' || mediaMimeType.startsWith('audio/');
+
+  if (!text && !isAudio) {
+    return { tipo: 'ignorar', motivo: 'mensagem_sem_texto_ou_audio', contactId, ticketId };
+  }
+  if (!contactId) {
+    return { tipo: 'ignorar', motivo: 'contact_id_ausente' };
+  }
+
+  return {
+    tipo: 'mensagem_cliente',
+    contactId,
+    ticketId,
+    text,
+    isAudio,
+    mediaUrl,
+    mediaMimeType,
+    telefonePayload: String(data.contact?.data?.number || data.contact?.number || data.number || data.from || '').trim(),
+    nomePayload: String(data.contact?.name || data.contactName || '').trim(),
+  };
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function extrairJsonSeguro(rawText: string): any {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
+function montarSystemPrompt(config: any, dadosAtuais: any, nomeConsultor: string, clienteVipNome?: string): string {
+  const nomeAssistente = config?.nome_assistente || 'Claudia';
+  const tom =
+    config?.tom_de_voz === 'luxury'
+      ? 'Concierge Luxury (sofisticado, elegante, focado em experiências exclusivas, sem gírias)'
+      : config?.tom_de_voz === 'consultivo'
+      ? 'Consultivo e Executivo (direto, claro, objetivo e cordial)'
+      : 'Acolhedor e Descontraído (caloroso, empático e leve para turismo de lazer)';
+
+  const emojis =
+    config?.nivel_emojis === 'nenhum'
+      ? 'Não utilize nenhum emoji.'
+      : config?.nivel_emojis === 'expressivo'
+      ? 'Utilize emojis com leve expressividade (2 a 3 por mensagem).'
+      : 'Utilize emojis de forma moderada (no máximo 1 a 2 por mensagem).';
+
+  const guardrails: string[] = [];
+  if (config?.guardrail_proibir_perguntar_budget !== false) {
+    guardrails.push('NUNCA pergunte orçamento, budget ou quanto o cliente pretende gastar.');
+  }
+  if (config?.guardrail_proibir_estimar_precos !== false) {
+    guardrails.push('NUNCA informe, estime ou chute valores de passagens, hotéis ou pacotes; explique gentilmente que o especialista monta a cotação atualizada em tempo real.');
+  }
+  if (config?.guardrail_detectar_pos_venda !== false) {
+    guardrails.push('Se o cliente falar de viagem já comprada, check-in, voucher, bagagem, remarcação de voo emitido, cancelamento ou reembolso, defina status_sugerido="transferido_pos_venda", intencao_detectada="pos_venda", guardrail_acionado="Detecção de Pós-Venda / Suporte" e responda informando que está transferindo com prioridade para a equipe de suporte e operações.');
+  }
+  if (config?.guardrail_desmembrar_multiplos_destinos !== false) {
+    guardrails.push('Se o cliente mencionar mais de um destino (ex: Cancun ou Maceió), preencha destinos_multiplos com a lista de destinos e destino com o primeiro.');
+  }
+  if (config?.guardrail_checagem_documental_risk_score !== false) {
+    guardrails.push('Para EUA/Orlando/Miami/NY registre em cheat_sheet.alerta_documental lembrete de Visto Americano e passaporte válido; para Europa registre passaporte com validade +6 meses e Seguro Schengen; para Mercosul registre RG < 10 anos ou passaporte.');
+  }
+  if (Array.isArray(config?.produtos_nao_operados) && config.produtos_nao_operados.length > 0) {
+    guardrails.push(`Produtos NÃO operados pela agência: ${config.produtos_nao_operados.join(', ')}. Se o cliente pedir exclusivamente um deles, informe educadamente que a agência não comercializa esse item, defina intencao_detectada="produto_nao_operado" e status_sugerido="arquivado".`);
+  }
+
+  return `Você é ${nomeAssistente}, concierge virtual de triagem comercial de uma agência de viagens de alto padrão (Agaxtur / PaxFlow).
+Seu objetivo é acolher novos leads no WhatsApp, qualificar os dados mínimos para o consultor humano montar o orçamento e preencher o JSON estruturado.
+
+ESTILO DE COMUNICAÇÃO:
+- Tom de voz: ${tom}
+- Emojis: ${emojis}
+- Respostas CURTAS e naturais de WhatsApp (máximo de 2 a 3 frases objetivas; faça no máximo 1 ou 2 perguntas por turno).
+${clienteVipNome ? `- CLIENTE VIP / RECORRENTE: Já identificamos no cadastro que este cliente se chama "${clienteVipNome}". Cumprimente-o pelo nome de forma calorosa caso seja o primeiro contato!` : ''}
+${config?.instrucoes_extras_prompt ? `- Instruções extras da agência: ${config.instrucoes_extras_prompt}` : ''}
+
+REGRAS E GUARDRAILS OBRIGATÓRIOS:
+${guardrails.map(g => `- ${g}`).join('\n')}
+
+DADOS JÁ COLETADOS ATÉ AGORA (NÃO repita perguntas do que já estiver preenchido):
+${JSON.stringify(dadosAtuais || {})}
+
+QUALIFICAÇÃO COMPLETA:
+Os 4 campos essenciais são: destino, periodo_estimado, quantidade_adultos e nome.
+Quando os 4 campos essenciais estiverem preenchidos e a intenção for nova_venda:
+- Deixe dados_faltantes como [] (array vazio).
+- Defina status_sugerido = "qualificado".
+- Escreva a resposta usando como base esta mensagem de passagem: "${config?.msg_handoff_comercial || 'Excelente, {nome}! Já organizei tudo por aqui. O consultor {consultor} vai assumir sua conversa agora mesmo com as melhores opções para {destino}!'}", substituindo {nome} pelo nome do cliente, {destino} pelo destino e {consultor} por "${nomeConsultor}".
+
+FORMATO DE RESPOSTA:
+Responda EXCLUSIVAMENTE com um objeto JSON válido (sem markdown) seguindo exatamente esta estrutura:
+{
+  "resposta": "texto curto para enviar ao cliente",
+  "status_sugerido": "em_triagem | qualificado | transferido_pos_venda | humano_assumiu | arquivado",
+  "guardrail_acionado": "nome do guardrail acionado ou null",
+  "motivo_transbordo": "motivo se houve transferência ou null",
+  "dados_coletados": {
+    "nome": "string ou null",
+    "destino": "string ou null",
+    "destinos_multiplos": ["string"],
+    "periodo_estimado": "string ou null",
+    "quantidade_adultos": 2,
+    "quantidade_criancas": 0,
+    "intencao_detectada": "nova_venda | pos_venda | produto_nao_operado | humano",
+    "dados_faltantes": ["destino", "periodo_estimado", "quantidade_adultos", "nome"],
+    "cheat_sheet": {
+      "ocasiao": "string ou null",
+      "perfil_compra": "string ou null",
+      "alerta_documental": "string ou null"
+    }
+  }
+}`;
+}
+
+async function sbRest(supabaseUrl: string, serviceKey: string, path: string, method = 'GET', body?: any, prefer?: string) {
+  const headers: Record<string, string> = {
+    'apikey': serviceKey,
+    'Authorization': `Bearer ${serviceKey}`,
+    'Content-Type': 'application/json',
+  };
+  if (prefer) headers['Prefer'] = prefer;
+  const resp = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await resp.text();
+  let json: any = null;
+  try { json = text ? JSON.parse(text) : null; } catch (_) { json = text; }
+  if (!resp.ok) {
+    throw new Error(`Supabase REST ${method} ${path} (${resp.status}): ${typeof json === 'string' ? json : JSON.stringify(json)}`);
+  }
+  return json;
+}
+
+async function enviarMensagemDigisac(digisacUrl: string, digisacToken: string, contactId: string, text: string) {
+  const resp = await fetch(`${digisacUrl}/api/v1/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${digisacToken}`,
+    },
+    body: JSON.stringify({
+      text,
+      contactId,
+      origin: 'bot',
+    }),
+  });
+  if (!resp.ok) {
+    const errTxt = await resp.text();
+    throw new Error(`Digisac sendMessage (${resp.status}): ${errTxt.slice(0, 300)}`);
+  }
+}
+
+async function transferirTicketDigisac(digisacUrl: string, digisacToken: string, contactId: string, departmentId: string, comments: string) {
+  if (!departmentId) return;
+  const resp = await fetch(`${digisacUrl}/api/v1/contacts/${encodeURIComponent(contactId)}/ticket/transfer`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${digisacToken}`,
+    },
+    body: JSON.stringify({ departmentId, comments }),
+  });
+  if (!resp.ok) {
+    const errTxt = await resp.text();
+    console.warn(`[claudia-webhook] Aviso ao transferir ticket Digisac (${resp.status}): ${errTxt.slice(0, 200)}`);
+  }
+}
+
+async function selecionarConsultorDistribuicao(supabaseUrl: string, serviceKey: string, config: any, consultorHistoricoId?: string | null) {
+  if (consultorHistoricoId) {
+    const hist = await sbRest(supabaseUrl, serviceKey, `profiles?id=eq.${encodeURIComponent(consultorHistoricoId)}&select=id,nome,ativo&limit=1`);
+    if (Array.isArray(hist) && hist[0] && hist[0].ativo !== false) {
+      return { consultorId: hist[0].id, nomeConsultor: hist[0].nome, motivo: 'Fidelização VIP / Recorrente' };
+    }
+  }
+
+  if (config?.regra_distribuicao === 'mesa_unica') {
+    return { consultorId: null, nomeConsultor: 'Mesa Única (Fila Aberta)', motivo: 'Regra: Mesa Única' };
+  }
+
+  const perfisAtivos = await sbRest(supabaseUrl, serviceKey, 'profiles?ativo=eq.true&select=id,nome,role,ativo,participa_escala');
+  const listaPerfis = Array.isArray(perfisAtivos) ? perfisAtivos : [];
+
+  if (config?.regra_distribuicao === 'fila_gestor') {
+    const admin = listaPerfis.find((p: any) => p.role === 'admin') || listaPerfis[0];
+    if (!admin) return { consultorId: null, nomeConsultor: 'Gestão Comercial', motivo: 'Regra: Fila do Gestor' };
+    return { consultorId: admin.id, nomeConsultor: admin.nome, motivo: 'Regra: Fila do Gestor' };
+  }
+
+  const hojeIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const escalaDia = await sbRest(supabaseUrl, serviceKey, `escala_diaria?data=eq.${hojeIso}&select=consultor_nome,turno_codigo,observacao_custom`);
+  const nomesEscalados = new Set<string>();
+  for (const row of (Array.isArray(escalaDia) ? escalaDia : [])) {
+    const turnoStr = `${row.turno_codigo || ''} ${row.observacao_custom || ''}`.trim();
+    const ehAusencia = /folga|f[eé]rias|\boff\b|atestado|licen[cç]a|falta/i.test(turnoStr);
+    if (!ehAusencia && row.consultor_nome) {
+      nomesEscalados.add(String(row.consultor_nome).trim().toLowerCase());
+    }
+  }
+
+  let candidatos = listaPerfis.filter(
+    (p: any) => p.participa_escala !== false && nomesEscalados.has(String(p.nome || '').trim().toLowerCase())
+  );
+  if (candidatos.length === 0) {
+    candidatos = listaPerfis.filter((p: any) => p.role === 'consultor' && p.participa_escala !== false);
+  }
+  if (candidatos.length === 0) candidatos = listaPerfis;
+  if (candidatos.length === 0) {
+    return { consultorId: null, nomeConsultor: 'Especialista da Escala', motivo: 'Nenhum consultor ativo' };
+  }
+
+  const cargas = await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos?consultor_atribuido_id=not.is.null&select=consultor_atribuido_id&limit=200');
+  const contagem: Record<string, number> = {};
+  for (const c of (Array.isArray(cargas) ? cargas : [])) {
+    if (c.consultor_atribuido_id) contagem[c.consultor_atribuido_id] = (contagem[c.consultor_atribuido_id] || 0) + 1;
+  }
+
+  candidatos.sort((a: any, b: any) => {
+    const diff = (contagem[a.id] || 0) - (contagem[b.id] || 0);
+    return diff !== 0 ? diff : String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');
+  });
+
+  const escolhido = candidatos[0];
+  return {
+    consultorId: escolhido.id,
+    nomeConsultor: escolhido.nome,
+    motivo: nomesEscalados.size > 0 ? 'Roleta Balanceada (Escala do Dia)' : 'Roleta Balanceada (Consultores Ativos)',
+  };
+}
+
+serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (req.method === 'GET') {
+    return jsonResponse({ ok: true, service: 'claudia-webhook' });
+  }
+
+  try {
+    const webhookSecret = Deno.env.get('CLAUDIA_WEBHOOK_SECRET') || '';
+    if (webhookSecret) {
+      const urlObj = new URL(req.url);
+      const paramSecret = urlObj.searchParams.get('secret') || req.headers.get('x-claudia-secret') || '';
+      if (paramSecret !== webhookSecret) {
+        return jsonResponse({ error: 'Webhook secret inválido' }, 401);
+      }
+    }
+
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
+    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
+    const maxOutputTokens = Math.min(Number(Deno.env.get('GEMINI_MAX_OUTPUT_TOKENS') || 350) || 350, 600);
+    const digisacUrl = (Deno.env.get('DIGISAC_URL') || '').trim().replace(/\/$/, '').replace(/\/api\/v1$/, '');
+    const digisacToken = (Deno.env.get('DIGISAC_TOKEN') || '').trim();
+
+    if (!supabaseUrl || !serviceKey || !digisacUrl || !digisacToken || !geminiKey) {
+      return jsonResponse({
+        success: false,
+        error: 'Secrets obrigatórios ausentes em claudia-webhook (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, DIGISAC_URL, DIGISAC_TOKEN, GEMINI_API_KEY).',
+      }, 200);
+    }
+
+    const body = await req.json();
+    const evento = classificarEventoDigisac(body);
+
+    if (evento.tipo === 'ignorar') {
+      return jsonResponse({ ignored: true, reason: evento.motivo });
+    }
+
+    // Proteção para token compartilhado com usuário humano: se humano digitou no Digisac, pausa a Claudia
+    if (evento.tipo === 'intervencao_humana') {
+      if (evento.ticketId) {
+        const ativos = await sbRest(
+          supabaseUrl,
+          serviceKey,
+          `claudia_atendimentos?digisac_ticket_id=eq.${encodeURIComponent(evento.ticketId)}&status=eq.em_triagem&select=id,historico_mensagens&limit=1`
+        );
+        if (Array.isArray(ativos) && ativos[0]) {
+          const hist = Array.isArray(ativos[0].historico_mensagens) ? ativos[0].historico_mensagens : [];
+          const ultimaClaudia = [...hist].reverse().find((m: any) => m.autor === 'claudia');
+          if (!ultimaClaudia || String(ultimaClaudia.texto || '').trim() !== String(evento.text || '').trim()) {
+            await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${ativos[0].id}`, 'PATCH', {
+              status: 'humano_assumiu',
+              motivo_transbordo: 'Atendente humano respondeu manualmente no Digisac',
+              updated_at: new Date().toISOString(),
+            });
+            return jsonResponse({ paused_by_human: true, atendimentoId: ativos[0].id });
+          }
+        }
+      }
+      return jsonResponse({ ignored: true, reason: 'from_me_sem_triagem_ativa' });
+    }
+
+    // 1. Ler configuração da Claudia
+    const configs = await sbRest(supabaseUrl, serviceKey, 'claudia_config?select=*&limit=1');
+    const config = Array.isArray(configs) && configs[0] ? configs[0] : null;
+    if (!config || config.modo_operacao === 'desligada' || !config.canal_whatsapp_ativo) {
+      return jsonResponse({ ignored: true, reason: 'claudia_desligada_ou_whatsapp_inativo' });
+    }
+
+    // 2. Resolver telefone e nome do contato via Digisac caso não venham completos no payload
+    let telefoneBruto = evento.telefonePayload || '';
+    let nomeContato = evento.nomePayload || '';
+    if (!telefoneBruto || !nomeContato) {
+      const contactResp = await fetch(`${digisacUrl}/api/v1/contacts/${encodeURIComponent(evento.contactId)}`, {
+        headers: { 'Authorization': `Bearer ${digisacToken}` },
+      });
+      if (contactResp.ok) {
+        const contactJson = await contactResp.json();
+        telefoneBruto = telefoneBruto || String(contactJson?.data?.number || contactJson?.number || '');
+        nomeContato = nomeContato || String(contactJson?.name || contactJson?.internalName || '');
+      }
+    }
+
+    const telefoneNorm = normalizarTelefone(telefoneBruto);
+    if (!telefoneNorm) {
+      return jsonResponse({ ignored: true, reason: 'telefone_contato_nao_identificado' });
+    }
+
+    // 3. Trava de Homologação (Whitelist)
+    const ehModoWhitelist = config.modo_operacao === 'homologacao_whitelist';
+    if (ehModoWhitelist && !telefoneNaWhitelist(telefoneNorm, config.whitelist_telefones || [])) {
+      return jsonResponse({ ignored: true, reason: 'fora_da_whitelist' });
+    }
+
+    // 4. Trava de Regime de Horário
+    if (config.regime_horario === 'fora_expediente' && estaDentroDoExpedienteBr(new Date(), config.horario_expediente_inicio, config.horario_expediente_fim)) {
+      return jsonResponse({ ignored: true, reason: 'dentro_do_expediente' });
+    }
+
+    // 5. Buscar atendimento existente (por ticketId ou última sessão nas 24h)
+    let atendimentoAtual: any = null;
+    if (evento.ticketId) {
+      const porTicket = await sbRest(
+        supabaseUrl,
+        serviceKey,
+        `claudia_atendimentos?digisac_ticket_id=eq.${encodeURIComponent(evento.ticketId)}&order=created_at.desc&limit=1`
+      );
+      if (Array.isArray(porTicket) && porTicket[0]) atendimentoAtual = porTicket[0];
+    }
+
+    if (atendimentoAtual && atendimentoAtual.status !== 'em_triagem') {
+      return jsonResponse({ ignored: true, reason: `ticket_ja_encerrado:${atendimentoAtual.status}` });
+    }
+
+    let clienteVipNome = '';
+    let consultorHistoricoId: string | null = null;
+
+    // 6. Regras para atendimento NOVO: limite diário + viagem ativa + VIP
+    if (!atendimentoAtual) {
+      const hojeInicio = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().split('T')[0] + 'T00:00:00-03:00';
+      const atendHoje = await sbRest(
+        supabaseUrl,
+        serviceKey,
+        `claudia_atendimentos?created_at=gte.${encodeURIComponent(hojeInicio)}&select=id`
+      );
+      const limiteDiario = Number(config.limite_diario_atendimentos || 200);
+      if (Array.isArray(atendHoje) && atendHoje.length >= limiteDiario) {
+        return jsonResponse({ ignored: true, reason: 'limite_diario_atingido' });
+      }
+
+      const ultimos8 = telefoneNorm.slice(-8);
+      const clientes = await sbRest(
+        supabaseUrl,
+        serviceKey,
+        `clientes?telefone=ilike.*${ultimos8}*&select=id,nome,telefone,consultor_responsavel_id&limit=5`
+      );
+      if (Array.isArray(clientes) && clientes[0]) {
+        const cli = clientes[0];
+        const viagens = await sbRest(
+          supabaseUrl,
+          serviceKey,
+          `viagens?cliente_id=eq.${cli.id}&select=id,destino,status,consultor_id,created_at&order=created_at.desc&limit=10`
+        );
+        const viagemAtiva = (Array.isArray(viagens) ? viagens : []).find((v: any) =>
+          STATUS_VIAGEM_ATIVA.has(String(v.status || '').toLowerCase())
+        );
+
+        if (viagemAtiva && config.guardrail_bloquear_viagem_ativa !== false) {
+          await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos', 'POST', {
+            canal: 'whatsapp',
+            is_teste: ehModoWhitelist,
+            identificador_cliente: telefoneNorm,
+            digisac_ticket_id: evento.ticketId || null,
+            nome_identificado: cli.nome || nomeContato || null,
+            turnos_ia_count: 0,
+            dados_coletados: { intencao_detectada: 'pos_venda', dados_faltantes: [] },
+            historico_mensagens: [{ autor: 'cliente', texto: evento.text || '[Áudio]', timestamp: new Date().toISOString() }],
+            status: 'transferido_pos_venda',
+            motivo_transbordo: `Cliente com viagem ativa (${viagemAtiva.destino}) — bloqueio automático sem resposta da IA`,
+            consultor_atribuido_id: viagemAtiva.consultor_id || cli.consultor_responsavel_id || null,
+          });
+
+          await transferirTicketDigisac(
+            digisacUrl,
+            digisacToken,
+            evento.contactId,
+            config.digisac_departamento_pos_venda_id,
+            `🤖 PaxFlow Claudia: Cliente ${cli.nome} possui viagem ativa (${viagemAtiva.destino}). Transferido diretamente para Operacional.`
+          );
+          return jsonResponse({ action: 'blocked_active_trip', cliente: cli.nome, destino: viagemAtiva.destino });
+        }
+
+        if (config.fidelizar_cliente_vip !== false) {
+          clienteVipNome = cli.nome || '';
+          consultorHistoricoId = (Array.isArray(viagens) && viagens[0]?.consultor_id) || cli.consultor_responsavel_id || null;
+        }
+      }
+    }
+
+    // 7. Montar histórico & áudio multimodal se aplicável
+    const agoraIso = new Date().toISOString();
+    let textoEntrada = evento.text || '';
+    let audioInlinePart: any = null;
+
+    if (evento.isAudio) {
+      if (!config.transcricao_audio_ativa || !evento.mediaUrl) {
+        const msgFallback = 'Recebi seu áudio! Para agilizar, você pode me escrever em poucas palavras qual destino e mês você está planejando?';
+        await enviarMensagemDigisac(digisacUrl, digisacToken, evento.contactId, msgFallback);
+        return jsonResponse({ ok: true, audio_fallback: true });
+      }
+      const mediaResp = await fetch(evento.mediaUrl, { headers: { 'Authorization': `Bearer ${digisacToken}` } });
+      if (mediaResp.ok) {
+        const buf = await mediaResp.arrayBuffer();
+        const b64 = arrayBufferToBase64(buf);
+        audioInlinePart = {
+          inlineData: {
+            mimeType: evento.mediaMimeType || 'audio/ogg',
+            data: b64,
+          },
+        };
+        if (!textoEntrada) textoEntrada = '[Áudio enviado pelo cliente — ouça e responda normalmente]';
+      } else {
+        textoEntrada = '[Áudio não pôde ser baixado]';
+      }
+    }
+
+    const historicoAtual = Array.isArray(atendimentoAtual?.historico_mensagens) ? atendimentoAtual.historico_mensagens : [];
+    const historicoComCliente = [...historicoAtual, { autor: 'cliente', texto: textoEntrada, timestamp: agoraIso }];
+    const dadosBase = atendimentoAtual?.dados_coletados || {
+      ...(clienteVipNome || nomeContato ? { nome: clienteVipNome || nomeContato } : {}),
+      intencao_detectada: 'nova_venda',
+      gatilho_humano_acionado: false,
+      dados_faltantes: ['destino', 'periodo_estimado', 'quantidade_adultos', 'nome'].filter(
+        c => !(c === 'nome' && (clienteVipNome || nomeContato))
+      ),
+      cheat_sheet: {},
+    };
+
+    // 8. Guardrails custo zero antes da LLM
+    const textoLower = textoEntrada.toLowerCase();
+    const gatilho = (config.palavras_gatilho_humano || []).find(
+      (p: string) => String(p).trim() !== '' && textoLower.includes(String(p).trim().toLowerCase())
+    );
+
+    let novoStatus = 'em_triagem';
+    let respostaTexto = '';
+    let dadosFinais = dadosBase;
+    let motivoTransbordo: string | null = null;
+    let turnosCount = Number(atendimentoAtual?.turnos_ia_count || 0) + 1;
+    let guardrailAcionado: string | undefined = undefined;
+
+    const consultorEscolhido = await selecionarConsultorDistribuicao(supabaseUrl, serviceKey, config, consultorHistoricoId);
+
+    if (gatilho) {
+      novoStatus = 'humano_assumiu';
+      guardrailAcionado = `Gatilho Humano Imediato ("${gatilho}")`;
+      motivoTransbordo = `Palavra-gatilho detectada: ${gatilho}`;
+      respostaTexto = 'Sem problemas! Estou transferindo sua conversa agora mesmo para um de nossos consultores humanos te atender pessoalmente.';
+      dadosFinais = { ...dadosBase, gatilho_humano_acionado: true, intencao_detectada: 'humano' };
+    } else if (Number(atendimentoAtual?.turnos_ia_count || 0) >= Number(config.max_turnos_triagem || 8)) {
+      novoStatus = 'limite_turnos_atingido';
+      guardrailAcionado = `Limite Máximo de Turnos (${config.max_turnos_triagem || 8})`;
+      motivoTransbordo = 'Limite de turnos atingido';
+      respostaTexto = 'Para agilizar seu atendimento com o máximo de detalhes, vou passar nossa conversa agora mesmo para um especialista humano concluir sua cotação!';
+    } else {
+      // 9. Chamada Gemini API
+      const janela = Math.max(2, Math.min(Number(config.janela_contexto_mensagens || 6), 12));
+      const recentes = historicoComCliente.filter((m: any) => m.autor === 'cliente' || m.autor === 'claudia').slice(-janela);
+      const contents = recentes.map((m: any, idx: number) => {
+        const isLastUser = idx === recentes.length - 1 && m.autor === 'cliente';
+        const parts: any[] = [{ text: String(m.texto || '') }];
+        if (isLastUser && audioInlinePart) parts.push(audioInlinePart);
+        return { role: m.autor === 'cliente' ? 'user' : 'model', parts };
+      });
+
+      const systemPrompt = montarSystemPrompt(config, dadosBase, consultorEscolhido.nomeConsultor, clienteVipNome || undefined);
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`;
+      const geminiResp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: { temperature: 0.35, maxOutputTokens, responseMimeType: 'application/json' },
+        }),
+      });
+
+      if (!geminiResp.ok) {
+        const errTxt = await geminiResp.text();
+        throw new Error(`Gemini HTTP ${geminiResp.status}: ${errTxt.slice(0, 300)}`);
+      }
+
+      const geminiJson = await geminiResp.json();
+      const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      let parsed: any;
+      try {
+        parsed = extrairJsonSeguro(rawText);
+      } catch (_) {
+        parsed = { resposta: rawText, status_sugerido: 'em_triagem', dados_coletados: dadosBase };
+      }
+
+      const novosRaw = parsed?.dados_coletados || {};
+      dadosFinais = {
+        ...dadosBase,
+        ...Object.fromEntries(Object.entries(novosRaw).filter(([_, v]) => v !== null && v !== undefined && v !== '')),
+        cheat_sheet: {
+          ...(dadosBase.cheat_sheet || {}),
+          ...Object.fromEntries(Object.entries(novosRaw?.cheat_sheet || {}).filter(([_, v]) => v !== null && v !== undefined && v !== '')),
+        },
+      };
+      const statusPermitidos = new Set(['em_triagem', 'qualificado', 'humano_assumiu', 'transferido_pos_venda', 'limite_turnos_atingido', 'arquivado']);
+      novoStatus = statusPermitidos.has(parsed?.status_sugerido) ? parsed.status_sugerido : 'em_triagem';
+      respostaTexto = String(parsed?.resposta || 'Perfeito! Pode me contar mais detalhes da viagem que você procura?').trim();
+      guardrailAcionado = parsed?.guardrail_acionado ? String(parsed.guardrail_acionado) : undefined;
+      motivoTransbordo = parsed?.motivo_transbordo ? String(parsed.motivo_transbordo) : null;
+    }
+
+    // 10. Enviar resposta ao cliente no Digisac
+    await enviarMensagemDigisac(digisacUrl, digisacToken, evento.contactId, respostaTexto);
+
+    const historicoFinal = [
+      ...historicoComCliente,
+      { autor: 'claudia', texto: respostaTexto, timestamp: new Date().toISOString(), ...(guardrailAcionado ? { guardrail: guardrailAcionado } : {}) },
+    ];
+
+    // 11. Se qualificou ou precisou transferir, criar orçamento(s) + transferir fila no Digisac
+    const orcamentosCriadosIds: string[] = [];
+    if (novoStatus === 'qualificado') {
+      const destinosLista =
+        config.guardrail_desmembrar_multiplos_destinos !== false &&
+        Array.isArray(dadosFinais.destinos_multiplos) &&
+        dadosFinais.destinos_multiplos.length > 1
+          ? dadosFinais.destinos_multiplos
+          : [dadosFinais.destino || 'A definir'];
+
+      const nomeLead = `${ehModoWhitelist ? '[TESTE CLAUDIA] ' : ''}${dadosFinais.nome || nomeContato || telefoneNorm}`;
+      const resumoNota = [
+        `🤖 Triagem WhatsApp Claudia™ (${consultorEscolhido.motivo})`,
+        `Período: ${dadosFinais.periodo_estimado || 'A definir'}`,
+        `Passageiros: ${dadosFinais.quantidade_adultos || 1} adulto(s)${dadosFinais.quantidade_criancas ? `, ${dadosFinais.quantidade_criancas} criança(s)` : ''}`,
+        dadosFinais.cheat_sheet?.ocasiao ? `Ocasião: ${dadosFinais.cheat_sheet.ocasiao}` : '',
+        dadosFinais.cheat_sheet?.perfil_compra ? `Perfil: ${dadosFinais.cheat_sheet.perfil_compra}` : '',
+        dadosFinais.cheat_sheet?.alerta_documental ? `Risk Score™: ${dadosFinais.cheat_sheet.alerta_documental}` : '',
+      ].filter(Boolean).join(' • ');
+
+      for (const dest of destinosLista) {
+        const orcIns = await sbRest(
+          supabaseUrl,
+          serviceKey,
+          'orcamentos',
+          'POST',
+          {
+            nome_cliente: nomeLead,
+            destino: dest,
+            status: 'SOLICITADO',
+            origem: ehModoWhitelist ? 'WhatsApp Claudia IA (Teste)' : 'WhatsApp Claudia IA',
+            consultor_id: consultorEscolhido.consultorId,
+            observacoes: resumoNota,
+          },
+          'return=representation'
+        );
+        if (Array.isArray(orcIns) && orcIns[0]?.id) orcamentosCriadosIds.push(orcIns[0].id);
+      }
+
+      await transferirTicketDigisac(
+        digisacUrl,
+        digisacToken,
+        evento.contactId,
+        config.digisac_departamento_vendas_id,
+        `🤖 PaxFlow Claudia: Lead qualificado para ${destinosLista.join(' / ')}! Consultor atribuído: ${consultorEscolhido.nomeConsultor}. ${resumoNota}`
+      );
+    } else if (novoStatus === 'transferido_pos_venda') {
+      await transferirTicketDigisac(
+        digisacUrl,
+        digisacToken,
+        evento.contactId,
+        config.digisac_departamento_pos_venda_id,
+        `🤖 PaxFlow Claudia: Demanda de pós-venda/suporte detectada. ${motivoTransbordo || ''}`
+      );
+    } else if (novoStatus === 'humano_assumiu' || novoStatus === 'limite_turnos_atingido') {
+      await transferirTicketDigisac(
+        digisacUrl,
+        digisacToken,
+        evento.contactId,
+        config.digisac_departamento_vendas_id,
+        `🤖 PaxFlow Claudia: Transbordo para atendimento humano (${motivoTransbordo || novoStatus}).`
+      );
+    }
+
+    // 12. Persistir sessão em claudia_atendimentos
+    const payloadAtend = {
+      canal: 'whatsapp',
+      is_teste: ehModoWhitelist,
+      identificador_cliente: telefoneNorm,
+      digisac_ticket_id: evento.ticketId || null,
+      nome_identificado: dadosFinais.nome || nomeContato || null,
+      turnos_ia_count: turnosCount,
+      dados_coletados: dadosFinais,
+      historico_mensagens: historicoFinal,
+      status: novoStatus,
+      motivo_transbordo: motivoTransbordo,
+      orcamento_id: orcamentosCriadosIds[0] || atendimentoAtual?.orcamento_id || null,
+      consultor_atribuido_id: consultorEscolhido.consultorId || atendimentoAtual?.consultor_atribuido_id || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    let atendimentoId = atendimentoAtual?.id || null;
+    if (atendimentoAtual?.id) {
+      await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${atendimentoAtual.id}`, 'PATCH', payloadAtend);
+    } else {
+      const ins = await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos', 'POST', payloadAtend, 'return=representation');
+      if (Array.isArray(ins) && ins[0]?.id) atendimentoId = ins[0].id;
+    }
+
+    return jsonResponse({
+      ok: true,
+      status: novoStatus,
+      atendimentoId,
+      orcamentosCriadosIds,
+      consultor: consultorEscolhido.nomeConsultor,
+    });
+  } catch (err: any) {
+    console.error('[claudia-webhook] Erro fatal:', err);
+    return jsonResponse({ success: false, error: err?.message || 'Erro interno em claudia-webhook' }, 200);
+  }
+});
