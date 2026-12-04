@@ -1345,6 +1345,7 @@ export interface ClaudiaAtendimentoRecord {
   is_teste: boolean;
   identificador_cliente: string;
   digisac_ticket_id?: string | null;
+  digisac_contact_id?: string | null;
   nome_identificado?: string | null;
   turnos_ia_count: number;
   dados_coletados: ClaudiaDadosColetados;
@@ -1353,6 +1354,10 @@ export interface ClaudiaAtendimentoRecord {
   motivo_transbordo?: string | null;
   orcamento_id?: string | null;
   consultor_atribuido_id?: string | null;
+  lembrete_abandono_enviado_em?: string | null;
+  followup_proposta_enviado_em?: string | null;
+  origem_campanha?: string | null;
+  meta_referral?: Record<string, any> | null;
   created_at?: string;
   updated_at?: string;
 }

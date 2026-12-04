@@ -106,6 +106,60 @@ function classificarEventoDigisac(body: any) {
   };
 }
 
+function extrairMetaReferralDigisac(body: any) {
+  if (!body || typeof body !== 'object') {
+    return { origemCampanha: null, metaReferral: null };
+  }
+  const data = body.data || body;
+  const rawRef =
+    data.referral ||
+    data.context?.referral ||
+    data.contextInfo?.externalAdReply ||
+    data.externalAdReply ||
+    data.adReply ||
+    data.ctwa ||
+    data.metadata?.referral ||
+    null;
+
+  if (!rawRef || typeof rawRef !== 'object') {
+    return { origemCampanha: null, metaReferral: null };
+  }
+
+  const sourceUrl = String(rawRef.sourceUrl || rawRef.source_url || rawRef.mediaUrl || '').toLowerCase();
+  const sourceType = String(rawRef.sourceType || rawRef.source_type || '').toLowerCase();
+  const ehInstagram = sourceUrl.includes('instagram') || sourceUrl.includes('ig.me') || sourceType.includes('instagram');
+  const canalAnuncio = ehInstagram ? 'Instagram Ads' : 'Meta Ads';
+
+  const headline = String(rawRef.headline || rawRef.title || rawRef.adTitle || '').trim();
+  const sourceId = String(rawRef.sourceId || rawRef.source_id || rawRef.adId || '').trim();
+  const ctwaClid = String(rawRef.ctwaClid || rawRef.ctwa_clid || '').trim();
+
+  if (!headline && !sourceId && !ctwaClid && !sourceUrl && !sourceType) {
+    return { origemCampanha: null, metaReferral: null };
+  }
+
+  let origemCampanha = `${canalAnuncio} (Click-to-WhatsApp)`;
+  if (headline) {
+    const tituloLimpo = headline.length > 62 ? `${headline.slice(0, 62)}...` : headline;
+    origemCampanha = `${canalAnuncio}: ${tituloLimpo}`;
+  } else if (sourceId) {
+    origemCampanha = `${canalAnuncio} (ID: ${sourceId})`;
+  }
+
+  return {
+    origemCampanha: origemCampanha.slice(0, 80),
+    metaReferral: {
+      canal: canalAnuncio,
+      headline: headline || null,
+      body: String(rawRef.body || '').trim() || null,
+      sourceId: sourceId || null,
+      sourceType: sourceType || null,
+      sourceUrl: String(rawRef.sourceUrl || rawRef.source_url || '').trim() || null,
+      ctwaClid: ctwaClid || null,
+    },
+  };
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
@@ -578,6 +632,10 @@ serve(async (req: Request) => {
       return jsonResponse({ ignored: true, reason: `ticket_ja_encerrado:${atendimentoAtual.status}` });
     }
 
+    const referralInfo = extrairMetaReferralDigisac(body);
+    const origemCampanha = referralInfo.origemCampanha || atendimentoAtual?.origem_campanha || null;
+    const metaReferral = referralInfo.metaReferral || atendimentoAtual?.meta_referral || null;
+
     let clienteVipNome = '';
     let consultorHistoricoId: string | null = null;
 
@@ -617,6 +675,7 @@ serve(async (req: Request) => {
             is_teste: ehModoWhitelist,
             identificador_cliente: telefoneNorm,
             digisac_ticket_id: evento.ticketId || null,
+            digisac_contact_id: evento.contactId || null,
             nome_identificado: cli.nome || nomeContato || null,
             turnos_ia_count: 0,
             dados_coletados: { intencao_detectada: 'pos_venda', dados_faltantes: [] },
@@ -624,6 +683,8 @@ serve(async (req: Request) => {
             status: 'transferido_pos_venda',
             motivo_transbordo: `Cliente com viagem ativa (${viagemAtiva.destino}) — bloqueio automático sem resposta da IA`,
             consultor_atribuido_id: viagemAtiva.consultor_id || cli.consultor_responsavel_id || null,
+            origem_campanha: origemCampanha,
+            meta_referral: metaReferral,
           });
 
           await transferirTicketDigisac(
@@ -793,8 +854,14 @@ serve(async (req: Request) => {
           : [dadosFinais.destino || 'A definir'];
 
       const nomeLead = `${ehModoWhitelist ? '[TESTE CLAUDIA] ' : ''}${dadosFinais.nome || nomeContato || telefoneNorm}`;
+      const origemOrcamento = origemCampanha
+        ? `${origemCampanha}${ehModoWhitelist ? ' (Teste)' : ''}`
+        : ehModoWhitelist
+        ? 'WhatsApp Claudia IA (Teste)'
+        : 'WhatsApp Claudia IA';
       const resumoNota = [
         `🤖 Triagem WhatsApp Claudia™ (${consultorEscolhido.motivo})`,
+        origemCampanha ? `📣 Campanha: ${origemCampanha}` : '',
         `Período: ${dadosFinais.periodo_estimado || 'A definir'}`,
         `Passageiros: ${dadosFinais.quantidade_adultos || 1} adulto(s)${dadosFinais.quantidade_criancas ? `, ${dadosFinais.quantidade_criancas} criança(s)` : ''}`,
         dadosFinais.cheat_sheet?.ocasiao ? `Ocasião: ${dadosFinais.cheat_sheet.ocasiao}` : '',
@@ -812,7 +879,7 @@ serve(async (req: Request) => {
             nome_cliente: nomeLead,
             destino: dest,
             status: 'SOLICITADO',
-            origem: ehModoWhitelist ? 'WhatsApp Claudia IA (Teste)' : 'WhatsApp Claudia IA',
+            origem: origemOrcamento,
             consultor_id: consultorEscolhido.consultorId,
             observacoes: resumoNota,
           },
@@ -856,6 +923,7 @@ serve(async (req: Request) => {
       is_teste: ehModoWhitelist,
       identificador_cliente: telefoneNorm,
       digisac_ticket_id: evento.ticketId || null,
+      digisac_contact_id: evento.contactId || atendimentoAtual?.digisac_contact_id || null,
       nome_identificado: dadosFinais.nome || nomeContato || null,
       turnos_ia_count: turnosCount,
       dados_coletados: dadosFinais,
@@ -864,6 +932,8 @@ serve(async (req: Request) => {
       motivo_transbordo: motivoTransbordo,
       orcamento_id: orcamentosCriadosIds[0] || atendimentoAtual?.orcamento_id || null,
       consultor_atribuido_id: consultorEscolhido.consultorId || atendimentoAtual?.consultor_atribuido_id || null,
+      origem_campanha: origemCampanha,
+      meta_referral: metaReferral,
       updated_at: new Date().toISOString(),
     };
 

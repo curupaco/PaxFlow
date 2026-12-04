@@ -278,6 +278,8 @@ Para permitir testes exaustivos sem ligar o robô para os clientes reais:
 - [x] Bateria dos 7 cenários validada ao vivo (`claudia-webhook`, `claudia-ai` com `gemini-3.5-flash-lite`, áudio multimodal e consulta online do Digisac) e eternizada na suíte subcutânea `tests/subcutaneous/claudia_webhook_7_cenarios.test.ts`: novo orçamento, múltiplos destinos, áudio, guardrail de preço/Visto EUA, cliente com viagem ativa, pedido de pós-venda e intervenção humana/anti-loop.
 
 ### Fase 4: Abertura Gradual para Produção & Instagram
+- [x] **Robô de Abandono & Follow-up (`claudia-followup-cron`)**: Edge Function agendada sem custo de LLM que envia lembrete após `tempo_lembrete_abandono_min` (120 min), arquiva ou cria card `⚠️ Incompleto / Resgate` após `tempo_arquivar_abandono_horas` (24h) e faz follow-up de proposta após `tempo_followup_proposta_horas` (48h) (`supabase/migrations/20261204_claudia_followup_e_meta_ads.sql`).
+- [x] **Meta Ads Attribution (`Click-to-WhatsApp`)**: captura metadados `referral` / `externalAdReply` no `claudia-webhook` e grava a campanha automaticamente em `origem_campanha`, `meta_referral` e no campo `origem` do orçamento no Kanban.
 - [ ] Ajuste fino do tom de fala, mensagens e guardrails pelo painel do PaxFlow com base nos testes da Whitelist.
 - [ ] Virada de chave na tela de Configurações de `🧪 Modo Homologação` para `🟢 Produção` (inicialmente fora do horário comercial ou em horário supervisionado, até operação 24/7).
 - [ ] Conexão complementar com Instagram Graph API (DMs e comentários em posts) e acompanhamento pelo dashboard de Relatórios.

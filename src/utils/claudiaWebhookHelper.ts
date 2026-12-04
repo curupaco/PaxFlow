@@ -313,3 +313,63 @@ export function selecionarConsultorOnlineDigisac(params: {
         : 'Roleta Balanceada (Online no Digisac)'
   };
 }
+
+/**
+ * Extrai metadados de anúncio Meta Ads / Click-to-WhatsApp / Instagram Ads do payload do Digisac.
+ */
+export function extrairMetaReferralDigisac(body: any): {
+  origemCampanha: string | null;
+  metaReferral: Record<string, any> | null;
+} {
+  if (!body || typeof body !== 'object') {
+    return { origemCampanha: null, metaReferral: null };
+  }
+  const data = body.data || body;
+  const rawRef =
+    data.referral ||
+    data.context?.referral ||
+    data.contextInfo?.externalAdReply ||
+    data.externalAdReply ||
+    data.adReply ||
+    data.ctwa ||
+    data.metadata?.referral ||
+    null;
+
+  if (!rawRef || typeof rawRef !== 'object') {
+    return { origemCampanha: null, metaReferral: null };
+  }
+
+  const sourceUrl = String(rawRef.sourceUrl || rawRef.source_url || rawRef.mediaUrl || '').toLowerCase();
+  const sourceType = String(rawRef.sourceType || rawRef.source_type || '').toLowerCase();
+  const ehInstagram = sourceUrl.includes('instagram') || sourceUrl.includes('ig.me') || sourceType.includes('instagram');
+  const canalAnuncio = ehInstagram ? 'Instagram Ads' : 'Meta Ads';
+
+  const headline = String(rawRef.headline || rawRef.title || rawRef.adTitle || '').trim();
+  const sourceId = String(rawRef.sourceId || rawRef.source_id || rawRef.adId || '').trim();
+  const ctwaClid = String(rawRef.ctwaClid || rawRef.ctwa_clid || '').trim();
+
+  if (!headline && !sourceId && !ctwaClid && !sourceUrl && !sourceType) {
+    return { origemCampanha: null, metaReferral: null };
+  }
+
+  let origemCampanha = `${canalAnuncio} (Click-to-WhatsApp)`;
+  if (headline) {
+    const tituloLimpo = headline.length > 62 ? `${headline.slice(0, 62)}...` : headline;
+    origemCampanha = `${canalAnuncio}: ${tituloLimpo}`;
+  } else if (sourceId) {
+    origemCampanha = `${canalAnuncio} (ID: ${sourceId})`;
+  }
+
+  return {
+    origemCampanha: origemCampanha.slice(0, 80),
+    metaReferral: {
+      canal: canalAnuncio,
+      headline: headline || null,
+      body: String(rawRef.body || '').trim() || null,
+      sourceId: sourceId || null,
+      sourceType: sourceType || null,
+      sourceUrl: String(rawRef.sourceUrl || rawRef.source_url || '').trim() || null,
+      ctwaClid: ctwaClid || null
+    }
+  };
+}
