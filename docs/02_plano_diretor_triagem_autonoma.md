@@ -271,11 +271,11 @@ Para permitir testes exaustivos sem ligar o robô para os clientes reais:
 - [x] Desenvolvimento da Edge Function `claudia-webhook` (`supabase/functions/claudia-webhook/index.ts`) lendo dinamicamente as regras salvas em `public.claudia_config`, com trava de Whitelist, anti-loop para token compartilhado, bloqueio de viagem ativa, fidelização VIP, roteamento estrito para consultores **ONLINE no Digisac em tempo real** (`GET /api/v1/users` com fallback seguro para fila aberta caso ninguém esteja online), criação de orçamento e transferência automática de departamento no Digisac.
 - [x] Suporte multimodal a texto e áudio (`.ogg`/`.opus`) respeitando a janela de contexto e o limite máximo de turnos configurados.
 
-### Fase 3: Testes Direcionados em Modo Homologação (Whitelist no WhatsApp Real)
-- [ ] Ativação do modo **`🧪 Modo Homologação (Whitelist)`** no painel do PaxFlow, cadastrando apenas os números de celular de teste dos gestores.
-- [ ] Conexão do Webhook do Digisac apontando para a Edge Function:
-  - **Garantia de Isolamento**: 100% dos clientes reais fora da Whitelist são ignorados pela Claudia; apenas os números cadastrados na Whitelist conversam com a assistente no WhatsApp real.
-- [ ] Bateria de testes direcionados: novo orçamento, múltiplos destinos, áudio, tentativa de pedir preço, cliente com viagem ativa, pedido de pós-venda e transbordo para a fila comercial do Digisac.
+### Fase 3: Testes Direcionados em Modo Homologação (Whitelist no WhatsApp Real) — ✅ Concluída em 04/12/2026
+- [x] Ativação do modo **`🧪 Modo Homologação (Whitelist)`** no painel do PaxFlow, cadastrando apenas os números de celular de teste dos gestores.
+- [x] Conexão do Webhook do Digisac apontando para a Edge Function (`claudia-webhook` com `Verify JWT` desmarcado e `CLAUDIA_WEBHOOK_SECRET`):
+  - **Garantia de Isolamento**: 100% dos clientes reais fora da Whitelist são ignorados pela Claudia (`fora_da_whitelist`); apenas os números cadastrados na Whitelist conversam com a assistente no WhatsApp real.
+- [x] Bateria dos 7 cenários validada ao vivo (`claudia-webhook`, `claudia-ai` com `gemini-3.5-flash-lite`, áudio multimodal e consulta online do Digisac) e eternizada na suíte subcutânea `tests/subcutaneous/claudia_webhook_7_cenarios.test.ts`: novo orçamento, múltiplos destinos, áudio, guardrail de preço/Visto EUA, cliente com viagem ativa, pedido de pós-venda e intervenção humana/anti-loop.
 
 ### Fase 4: Abertura Gradual para Produção & Instagram
 - [ ] Ajuste fino do tom de fala, mensagens e guardrails pelo painel do PaxFlow com base nos testes da Whitelist.
