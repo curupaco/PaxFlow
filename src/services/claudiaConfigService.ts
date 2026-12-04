@@ -4,6 +4,7 @@ import {
   ClaudiaConfig,
   ClaudiaDadosColetados,
   ClaudiaMensagemItem,
+  ClaudiaModoTravaPosHandoff,
   ClaudiaNivelEmojis,
   ClaudiaSimulacaoEstado,
   ClaudiaTomDeVoz
@@ -62,6 +63,8 @@ export const CLAUDIA_CONFIG_PADRAO: ClaudiaConfig = {
 
   regra_distribuicao: 'roleta_escala',
   regra_abandono: 'silencioso',
+  modo_trava_pos_handoff: 'cooldown_telefone',
+  cooldown_pos_handoff_horas: 24,
   digisac_departamento_triagem_id: '',
   digisac_departamento_vendas_id: '',
   digisac_departamento_pos_venda_id: ''
@@ -227,6 +230,13 @@ export class ClaudiaConfigService {
 
         regra_distribuicao: config.regra_distribuicao || CLAUDIA_CONFIG_PADRAO.regra_distribuicao,
         regra_abandono: config.regra_abandono || CLAUDIA_CONFIG_PADRAO.regra_abandono,
+        modo_trava_pos_handoff:
+          (config.modo_trava_pos_handoff as ClaudiaModoTravaPosHandoff) ||
+          CLAUDIA_CONFIG_PADRAO.modo_trava_pos_handoff,
+        cooldown_pos_handoff_horas: Math.max(
+          1,
+          Number(config.cooldown_pos_handoff_horas || CLAUDIA_CONFIG_PADRAO.cooldown_pos_handoff_horas)
+        ),
         digisac_departamento_triagem_id: config.digisac_departamento_triagem_id || '',
         digisac_departamento_vendas_id: config.digisac_departamento_vendas_id || '',
         digisac_departamento_pos_venda_id: config.digisac_departamento_pos_venda_id || '',

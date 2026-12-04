@@ -373,3 +373,72 @@ export function extrairMetaReferralDigisac(body: any): {
     }
   };
 }
+
+const STATUS_POS_HANDOFF = new Set([
+  'qualificado',
+  'humano_assumiu',
+  'transferido_pos_venda',
+  'limite_turnos_atingido'
+]);
+
+/**
+ * Avalia se a Claudia deve permanecer em silêncio após uma transferência para humano/departamento,
+ * de acordo com o modo configurado: desligado, cooldown_telefone ou trava_departamento.
+ */
+export function avaliarTravaPosHandoff(params: {
+  modo: 'desligado' | 'cooldown_telefone' | 'trava_departamento';
+  cooldownHoras: number;
+  ultimoAtendimentoTelefone?: {
+    status?: string | null;
+    updated_at?: string | null;
+    created_at?: string | null;
+  } | null;
+  departamentoTicketAtual?: string | null;
+  departamentoTriagemId?: string | null;
+  departamentosBloqueados: string[];
+  agoraMs?: number;
+}): { bloquear: boolean; motivo?: string } {
+  const {
+    modo,
+    cooldownHoras,
+    ultimoAtendimentoTelefone,
+    departamentoTicketAtual,
+    departamentoTriagemId,
+    departamentosBloqueados,
+    agoraMs = Date.now()
+  } = params;
+
+  if (modo === 'desligado') {
+    return { bloquear: false };
+  }
+
+  if (modo === 'cooldown_telefone') {
+    if (!ultimoAtendimentoTelefone || !STATUS_POS_HANDOFF.has(String(ultimoAtendimentoTelefone.status || ''))) {
+      return { bloquear: false };
+    }
+    const refStr = ultimoAtendimentoTelefone.updated_at || ultimoAtendimentoTelefone.created_at;
+    const refMs = refStr ? Date.parse(refStr) : NaN;
+    if (Number.isNaN(refMs)) return { bloquear: false };
+
+    const horasDecorridas = Math.max(0, (agoraMs - refMs) / 3600000);
+    const limite = Math.max(1, Number(cooldownHoras) || 24);
+    if (horasDecorridas < limite) {
+      return { bloquear: true, motivo: 'cooldown_pos_handoff_ativo' };
+    }
+    return { bloquear: false };
+  }
+
+  if (modo === 'trava_departamento') {
+    const deptAtual = String(departamentoTicketAtual || '').trim();
+    if (!deptAtual) return { bloquear: false };
+
+    const bloqueados = (departamentosBloqueados || []).map(d => String(d || '').trim()).filter(Boolean);
+    const triagemId = String(departamentoTriagemId || '').trim();
+    if (bloqueados.includes(deptAtual) || (triagemId && deptAtual !== triagemId)) {
+      return { bloquear: true, motivo: 'trava_departamento_ativo' };
+    }
+    return { bloquear: false };
+  }
+
+  return { bloquear: false };
+}

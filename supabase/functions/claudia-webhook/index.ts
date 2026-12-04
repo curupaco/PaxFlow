@@ -101,6 +101,7 @@ function classificarEventoDigisac(body: any) {
     isAudio,
     mediaUrl,
     mediaMimeType,
+    departmentId: String(data.departmentId || data.ticket?.departmentId || '').trim(),
     telefonePayload: String(data.contact?.data?.number || data.contact?.number || data.number || data.from || '').trim(),
     nomePayload: String(data.contact?.name || data.contactName || '').trim(),
   };
@@ -630,6 +631,72 @@ serve(async (req: Request) => {
 
     if (atendimentoAtual && atendimentoAtual.status !== 'em_triagem') {
       return jsonResponse({ ignored: true, reason: `ticket_ja_encerrado:${atendimentoAtual.status}` });
+    }
+
+    // 5B. Proteção Pós-Transferência configurável (Desligado / Cooldown / Trava por Departamento)
+    const modoTrava = String(config.modo_trava_pos_handoff || 'cooldown_telefone');
+    const cooldownHoras = Math.max(1, Number(config.cooldown_pos_handoff_horas || 24));
+
+    if (!atendimentoAtual && modoTrava === 'cooldown_telefone') {
+      const recentesTel = await sbRest(
+        supabaseUrl,
+        serviceKey,
+        `claudia_atendimentos?identificador_cliente=eq.${encodeURIComponent(telefoneNorm)}&status=in.(qualificado,humano_assumiu,transferido_pos_venda,limite_turnos_atingido)&order=updated_at.desc&limit=1`
+      );
+      if (Array.isArray(recentesTel) && recentesTel[0]) {
+        const refStr = recentesTel[0].updated_at || recentesTel[0].created_at;
+        const refMs = refStr ? Date.parse(refStr) : NaN;
+        if (!Number.isNaN(refMs)) {
+          const horasDecorridas = Math.max(0, (Date.now() - refMs) / 3600000);
+          if (horasDecorridas < cooldownHoras) {
+            return jsonResponse({
+              ignored: true,
+              reason: 'cooldown_pos_handoff_ativo',
+              cooldownHoras,
+              horasDecorridas: Math.round(horasDecorridas * 10) / 10,
+            });
+          }
+        }
+      }
+    } else if (!atendimentoAtual && modoTrava === 'trava_departamento') {
+      let deptAtual = String(evento.departmentId || '').trim();
+      if (!deptAtual && evento.ticketId) {
+        try {
+          const tResp = await fetch(`${digisacUrl}/api/v1/tickets/${encodeURIComponent(evento.ticketId)}`, {
+            headers: { 'Authorization': `Bearer ${digisacToken}` },
+          });
+          if (tResp.ok) {
+            const tJson = await tResp.json();
+            deptAtual = String(tJson?.departmentId || tJson?.data?.departmentId || '').trim();
+          }
+        } catch (errDept) {
+          console.warn('[claudia-webhook] Aviso ao consultar departamento do ticket no Digisac:', errDept);
+        }
+      }
+      if (!deptAtual && evento.contactId) {
+        try {
+          const cResp = await fetch(`${digisacUrl}/api/v1/contacts/${encodeURIComponent(evento.contactId)}`, {
+            headers: { 'Authorization': `Bearer ${digisacToken}` },
+          });
+          if (cResp.ok) {
+            const cJson = await cResp.json();
+            deptAtual = String(cJson?.currentTicket?.departmentId || cJson?.departmentId || '').trim();
+          }
+        } catch (_) {}
+      }
+
+      const depsBloqueados = [config.digisac_departamento_vendas_id, config.digisac_departamento_pos_venda_id]
+        .map((d: any) => String(d || '').trim())
+        .filter(Boolean);
+      const triagemId = String(config.digisac_departamento_triagem_id || '').trim();
+
+      if (deptAtual && (depsBloqueados.includes(deptAtual) || (triagemId && deptAtual !== triagemId))) {
+        return jsonResponse({
+          ignored: true,
+          reason: 'trava_departamento_ativo',
+          departmentId: deptAtual,
+        });
+      }
     }
 
     const referralInfo = extrairMetaReferralDigisac(body);

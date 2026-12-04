@@ -60,6 +60,8 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
         ...CLAUDIA_CONFIG_PADRAO,
         id: 'cfg-1',
         modo_operacao: 'homologacao_whitelist',
+        modo_trava_pos_handoff: 'trava_departamento',
+        cooldown_pos_handoff_horas: 12,
         whitelist_telefones: ['(11) 99999-8888'],
         whitelist_instagram: ['MeuPerfilTeste']
       },
@@ -69,6 +71,8 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
     // Assert
     expect(res.sucesso).toBe(true);
     expect(payloadCapturado.modo_operacao).toBe('homologacao_whitelist');
+    expect(payloadCapturado.modo_trava_pos_handoff).toBe('trava_departamento');
+    expect(payloadCapturado.cooldown_pos_handoff_horas).toBe(12);
     expect(payloadCapturado.whitelist_telefones).toEqual(['5511999998888']);
     expect(payloadCapturado.whitelist_instagram).toEqual(['@meuperfilteste']);
     expect(payloadCapturado.updated_by).toBe('admin-uuid-1');

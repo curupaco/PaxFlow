@@ -1254,6 +1254,8 @@ export type ClaudiaStatusAtendimento =
   | 'limite_turnos_atingido'
   | 'arquivado';
 
+export type ClaudiaModoTravaPosHandoff = 'desligado' | 'cooldown_telefone' | 'trava_departamento';
+
 export interface ClaudiaConfig {
   id?: string;
   modo_operacao: ClaudiaModoOperacao;
@@ -1295,6 +1297,8 @@ export interface ClaudiaConfig {
 
   regra_distribuicao: ClaudiaRegraDistribuicao;
   regra_abandono: ClaudiaRegraAbandono;
+  modo_trava_pos_handoff: ClaudiaModoTravaPosHandoff;
+  cooldown_pos_handoff_horas: number;
   digisac_departamento_triagem_id?: string;
   digisac_departamento_vendas_id?: string;
   digisac_departamento_pos_venda_id?: string;

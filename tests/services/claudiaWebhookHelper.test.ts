@@ -5,7 +5,8 @@ import {
   classificarEventoDigisac,
   estaDentroDoExpedienteBr,
   filtrarUsuariosOnlineDigisac,
-  selecionarConsultorOnlineDigisac
+  selecionarConsultorOnlineDigisac,
+  avaliarTravaPosHandoff
 } from '../../src/utils/claudiaWebhookHelper';
 
 describe('claudiaWebhookHelper (Testes Subcutâneos do Webhook Digisac)', () => {
@@ -193,5 +194,60 @@ describe('claudiaWebhookHelper (Testes Subcutâneos do Webhook Digisac)', () => 
     expect(escolhido.temOnline).toBe(false);
     expect(escolhido.digisacUserId).toBeNull();
     expect(escolhido.consultorId).toBeNull();
+  });
+
+  it('avaliarTravaPosHandoff deve respeitar os 3 modos (desligado, cooldown_telefone e trava_departamento)', () => {
+    // Setup
+    const agoraMs = Date.parse('2026-12-04T15:00:00.000Z');
+    const recente = { status: 'qualificado', updated_at: '2026-12-04T12:00:00.000Z' }; // 3h atrás
+    const antigo = { status: 'qualificado', updated_at: '2026-12-02T10:00:00.000Z' }; // 53h atrás
+
+    // Action
+    const resDesligado = avaliarTravaPosHandoff({
+      modo: 'desligado',
+      cooldownHoras: 24,
+      ultimoAtendimentoTelefone: recente,
+      departamentosBloqueados: ['dep-vendas'],
+      agoraMs
+    });
+    const resCooldownBloq = avaliarTravaPosHandoff({
+      modo: 'cooldown_telefone',
+      cooldownHoras: 24,
+      ultimoAtendimentoTelefone: recente,
+      departamentosBloqueados: [],
+      agoraMs
+    });
+    const resCooldownLib = avaliarTravaPosHandoff({
+      modo: 'cooldown_telefone',
+      cooldownHoras: 24,
+      ultimoAtendimentoTelefone: antigo,
+      departamentosBloqueados: [],
+      agoraMs
+    });
+    const resDeptoBloq = avaliarTravaPosHandoff({
+      modo: 'trava_departamento',
+      cooldownHoras: 24,
+      departamentoTicketAtual: 'dep-vendas',
+      departamentoTriagemId: 'dep-triagem',
+      departamentosBloqueados: ['dep-vendas', 'dep-pos'],
+      agoraMs
+    });
+    const resDeptoTriagem = avaliarTravaPosHandoff({
+      modo: 'trava_departamento',
+      cooldownHoras: 24,
+      departamentoTicketAtual: 'dep-triagem',
+      departamentoTriagemId: 'dep-triagem',
+      departamentosBloqueados: ['dep-vendas', 'dep-pos'],
+      agoraMs
+    });
+
+    // Assert
+    expect(resDesligado.bloquear).toBe(false);
+    expect(resCooldownBloq.bloquear).toBe(true);
+    expect(resCooldownBloq.motivo).toBe('cooldown_pos_handoff_ativo');
+    expect(resCooldownLib.bloquear).toBe(false);
+    expect(resDeptoBloq.bloquear).toBe(true);
+    expect(resDeptoBloq.motivo).toBe('trava_departamento_ativo');
+    expect(resDeptoTriagem.bloquear).toBe(false);
   });
 });

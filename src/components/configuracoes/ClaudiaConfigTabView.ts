@@ -8,6 +8,7 @@ import {
   ClaudiaConfig,
   ClaudiaDepartamentoDigisac,
   ClaudiaModoOperacao,
+  ClaudiaModoTravaPosHandoff,
   ClaudiaNivelEmojis,
   ClaudiaRegimeHorario,
   ClaudiaRegraAbandono,
@@ -368,6 +369,62 @@ export class ClaudiaConfigTabView {
             ${this.renderCampoFilaDigisac('claudia-dep-vendas', 'ID Fila Comercial / Vendas', c.digisac_departamento_vendas_id || '')}
             ${this.renderCampoFilaDigisac('claudia-dep-posvenda', 'ID Fila Pós-Venda / Suporte', c.digisac_departamento_pos_venda_id || '')}
           </div>
+
+          <!-- Proteção Pós-Transferência (Evitar Reinício de Conversa) -->
+          <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div>
+              <h4 class="text-xs font-black text-slate-800 dark:text-slate-100 uppercase tracking-wide flex items-center gap-1.5">
+                <span>🔇</span> Proteção Pós-Transferência (Evitar Reinício de Conversa)
+              </h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Define como a Claudia reage se o cliente mandar outra mensagem após a transferência (ex.: <em>"Ok, obrigado"</em> ou <em>"Qual é o prazo?"</em>).
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <button type="button" data-claudia-trava="desligado" class="btn-claudia-trava-handoff text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                c.modo_trava_pos_handoff === 'desligado'
+                  ? 'border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-slate-300'
+              }">
+                <div class="text-xs font-black text-slate-800 dark:text-slate-100">⚪ Desligado</div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Sem trava extra após transferência. Bloqueia apenas mensagens no mesmo ticket; se o Digisac gerar novo ticket, a Claudia volta a responder.
+                </p>
+              </button>
+
+              <button type="button" data-claudia-trava="cooldown_telefone" class="btn-claudia-trava-handoff text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                c.modo_trava_pos_handoff === 'cooldown_telefone'
+                  ? 'border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-slate-300'
+              }">
+                <div class="text-xs font-black text-slate-800 dark:text-slate-100">⏳ Janela de Silêncio (Cooldown)</div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Após transferir, a Claudia fica em silêncio para esse telefone durante o período configurado abaixo — mesmo que o Digisac troque o ticket.
+                </p>
+              </button>
+
+              <button type="button" data-claudia-trava="trava_departamento" class="btn-claudia-trava-handoff text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                c.modo_trava_pos_handoff === 'trava_departamento'
+                  ? 'border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-slate-300'
+              }">
+                <div class="text-xs font-black text-slate-800 dark:text-slate-100">🏢 Trava por Departamento</div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  Enquanto o chamado estiver em Vendas ou Pós-Venda no Digisac, a Claudia não responde. Quando encerrar ou voltar à Triagem, ela volta a atender.
+                </p>
+              </button>
+            </div>
+
+            ${
+              c.modo_trava_pos_handoff === 'cooldown_telefone'
+                ? `<div class="max-w-xs pt-1">
+                    <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Duração da Janela de Silêncio (Horas)</label>
+                    <input type="number" min="1" max="168" id="claudia-cooldown-handoff-horas" value="${c.cooldown_pos_handoff_horas}" class="w-full h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-black text-center" />
+                  </div>`
+                : ''
+            }
+          </div>
         </section>
 
         <!-- PLAYGROUND / SIMULADOR INTERNO -->
@@ -588,6 +645,10 @@ export class ClaudiaConfigTabView {
 
     this.config.regra_distribuicao = (val('claudia-regra-distribuicao') as ClaudiaRegraDistribuicao) || this.config.regra_distribuicao;
     this.config.regra_abandono = (val('claudia-regra-abandono') as ClaudiaRegraAbandono) || this.config.regra_abandono;
+    const cooldownHoras = val('claudia-cooldown-handoff-horas');
+    if (cooldownHoras !== undefined) {
+      this.config.cooldown_pos_handoff_horas = Math.max(1, Number(cooldownHoras || 24));
+    }
     this.config.digisac_departamento_triagem_id = val('claudia-dep-triagem') ?? '';
     this.config.digisac_departamento_vendas_id = val('claudia-dep-vendas') ?? '';
     this.config.digisac_departamento_pos_venda_id = val('claudia-dep-posvenda') ?? '';
@@ -600,6 +661,17 @@ export class ClaudiaConfigTabView {
         const novoModo = btn.getAttribute('data-claudia-modo') as ClaudiaModoOperacao | null;
         if (novoModo) {
           this.config.modo_operacao = novoModo;
+          this.onRequestReRender();
+        }
+      });
+    });
+
+    document.querySelectorAll('.btn-claudia-trava-handoff').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.lerCamposFormularioParaEstado();
+        const novaTrava = btn.getAttribute('data-claudia-trava') as ClaudiaModoTravaPosHandoff | null;
+        if (novaTrava) {
+          this.config.modo_trava_pos_handoff = novaTrava;
           this.onRequestReRender();
         }
       });
