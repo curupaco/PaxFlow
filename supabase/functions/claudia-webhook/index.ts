@@ -666,11 +666,9 @@ serve(async (req: Request) => {
       }
     }
 
-    if (atendimentoAtual && (atendimentoAtual.status === 'arquivado' || (atendimentoAtual.status !== 'em_triagem' && ehLiberadoTesteWhitelist))) {
-      logDecision('sessao_anterior_reiniciada', {
+    if (atendimentoAtual && atendimentoAtual.status === 'arquivado') {
+      logDecision('sessao_arquivada_reiniciada', {
         atendimentoIdAnterior: atendimentoAtual.id,
-        statusAnterior: atendimentoAtual.status,
-        ehLiberadoTesteWhitelist,
       });
       atendimentoAtual = null;
     }
@@ -707,7 +705,7 @@ serve(async (req: Request) => {
     const modoTrava = String(config.modo_trava_pos_handoff || 'cooldown_telefone');
     const cooldownHoras = Math.max(1, Number(config.cooldown_pos_handoff_horas || 24));
 
-    if (!atendimentoAtual && !ehLiberadoTesteWhitelist && modoTrava === 'cooldown_telefone') {
+    if (!atendimentoAtual && modoTrava === 'cooldown_telefone') {
       const recentesTel = await sbRest(
         supabaseUrl,
         serviceKey,

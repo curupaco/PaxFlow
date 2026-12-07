@@ -185,7 +185,7 @@ export class ClaudiaConfigTabView {
             <div class="space-y-1 flex-1">
               ${this.renderSwitch(
                 'claudia-whitelist-ignorar-travas',
-                '🔓 Liberar números da Whitelist para testes (ignorar viagem ativa, consultor atribuído e cooldown)',
+                '🔓 Liberar números da Whitelist para iniciar testes (ignorar viagem ativa e consultor atribuído)',
                 c.whitelist_ignorar_travas_teste
               )}
               <p class="text-[11px] text-slate-500 dark:text-slate-400 pl-1">
