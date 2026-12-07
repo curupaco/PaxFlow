@@ -6,7 +6,8 @@ import {
   estaDentroDoExpedienteBr,
   filtrarUsuariosOnlineDigisac,
   selecionarConsultorOnlineDigisac,
-  avaliarTravaPosHandoff
+  avaliarTravaPosHandoff,
+  deveIgnorarPorAtendenteAtribuido
 } from '../../src/utils/claudiaWebhookHelper';
 
 describe('claudiaWebhookHelper (Testes Subcutâneos do Webhook Digisac)', () => {
@@ -249,5 +250,31 @@ describe('claudiaWebhookHelper (Testes Subcutâneos do Webhook Digisac)', () => 
     expect(resDeptoBloq.bloquear).toBe(true);
     expect(resDeptoBloq.motivo).toBe('trava_departamento_ativo');
     expect(resDeptoTriagem.bloquear).toBe(false);
+  });
+
+  it('deveIgnorarPorAtendenteAtribuido deve bloquear tickets já atribuídos a humanos em operação normal e liberar na Whitelist', () => {
+    // Setup
+    const ticketComHumano = 'user-digisac-123';
+    const ticketAguardando = '';
+
+    // Action
+    const resNormalComHumano = deveIgnorarPorAtendenteAtribuido({
+      ticketUserId: ticketComHumano,
+      ehLiberadoTesteWhitelist: false
+    });
+    const resNormalAguardando = deveIgnorarPorAtendenteAtribuido({
+      ticketUserId: ticketAguardando,
+      ehLiberadoTesteWhitelist: false
+    });
+    const resWhitelistLiberado = deveIgnorarPorAtendenteAtribuido({
+      ticketUserId: ticketComHumano,
+      ehLiberadoTesteWhitelist: true
+    });
+
+    // Assert
+    expect(resNormalComHumano.ignorar).toBe(true);
+    expect(resNormalComHumano.motivo).toBe('ticket_ja_atribuido_a_humano');
+    expect(resNormalAguardando.ignorar).toBe(false);
+    expect(resWhitelistLiberado.ignorar).toBe(false);
   });
 });

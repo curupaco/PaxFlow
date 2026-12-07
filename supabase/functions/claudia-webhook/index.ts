@@ -16,6 +16,10 @@ const STATUS_VIAGEM_ATIVA = new Set([
   'reembolso_solicitado',
 ]);
 
+function logDecision(etapa: string, extra?: Record<string, any>) {
+  console.log('[claudia-webhook]', JSON.stringify({ etapa, ...(extra || {}) }));
+}
+
 function jsonResponse(payload: any, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -102,6 +106,7 @@ function classificarEventoDigisac(body: any) {
     mediaUrl,
     mediaMimeType,
     departmentId: String(data.departmentId || data.ticket?.departmentId || '').trim(),
+    ticketUserId: String(data.userId || data.ticket?.userId || '').trim(),
     telefonePayload: String(data.contact?.data?.number || data.contact?.number || data.number || data.from || '').trim(),
     nomePayload: String(data.contact?.name || data.contactName || '').trim(),
   };
@@ -324,9 +329,12 @@ async function transferirTicketDigisac(
   comments: string,
   userId?: string | null
 ) {
-  if (!departmentId) return;
-  const payload: any = { departmentId, comments };
-  if (userId) payload.userId = userId;
+  const deptLimpo = String(departmentId || '').trim();
+  const userLimpo = String(userId || '').trim();
+  if (!deptLimpo && !userLimpo) return;
+  const payload: any = { comments };
+  if (deptLimpo) payload.departmentId = deptLimpo;
+  if (userLimpo) payload.userId = userLimpo;
   const resp = await fetch(`${digisacUrl}/api/v1/contacts/${encodeURIComponent(contactId)}/ticket/transfer`, {
     method: 'POST',
     headers: {
@@ -559,23 +567,34 @@ serve(async (req: Request) => {
 
     // Proteção para token compartilhado com usuário humano: se humano digitou no Digisac, pausa a Claudia
     if (evento.tipo === 'intervencao_humana') {
+      let ativos: any[] = [];
       if (evento.ticketId) {
-        const ativos = await sbRest(
+        const resTicket = await sbRest(
           supabaseUrl,
           serviceKey,
           `claudia_atendimentos?digisac_ticket_id=eq.${encodeURIComponent(evento.ticketId)}&status=eq.em_triagem&select=id,historico_mensagens&limit=1`
         );
-        if (Array.isArray(ativos) && ativos[0]) {
-          const hist = Array.isArray(ativos[0].historico_mensagens) ? ativos[0].historico_mensagens : [];
-          const ultimaClaudia = [...hist].reverse().find((m: any) => m.autor === 'claudia');
-          if (!ultimaClaudia || String(ultimaClaudia.texto || '').trim() !== String(evento.text || '').trim()) {
-            await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${ativos[0].id}`, 'PATCH', {
-              status: 'humano_assumiu',
-              motivo_transbordo: 'Atendente humano respondeu manualmente no Digisac',
-              updated_at: new Date().toISOString(),
-            });
-            return jsonResponse({ paused_by_human: true, atendimentoId: ativos[0].id });
-          }
+        if (Array.isArray(resTicket)) ativos = resTicket;
+      }
+      if (ativos.length === 0 && evento.contactId) {
+        const resContact = await sbRest(
+          supabaseUrl,
+          serviceKey,
+          `claudia_atendimentos?digisac_contact_id=eq.${encodeURIComponent(evento.contactId)}&status=eq.em_triagem&select=id,historico_mensagens&order=updated_at.desc&limit=1`
+        );
+        if (Array.isArray(resContact)) ativos = resContact;
+      }
+      if (ativos[0]) {
+        const hist = Array.isArray(ativos[0].historico_mensagens) ? ativos[0].historico_mensagens : [];
+        const ultimaClaudia = [...hist].reverse().find((m: any) => m.autor === 'claudia');
+        if (!ultimaClaudia || String(ultimaClaudia.texto || '').trim() !== String(evento.text || '').trim()) {
+          await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${ativos[0].id}`, 'PATCH', {
+            status: 'humano_assumiu',
+            motivo_transbordo: 'Atendente humano respondeu manualmente no Digisac',
+            updated_at: new Date().toISOString(),
+          });
+          logDecision('paused_by_human', { atendimentoId: ativos[0].id, ticketId: evento.ticketId, contactId: evento.contactId });
+          return jsonResponse({ paused_by_human: true, atendimentoId: ativos[0].id });
         }
       }
       return jsonResponse({ ignored: true, reason: 'from_me_sem_triagem_ativa' });
@@ -588,37 +607,42 @@ serve(async (req: Request) => {
       return jsonResponse({ ignored: true, reason: 'claudia_desligada_ou_whatsapp_inativo' });
     }
 
-    // 2. Resolver telefone e nome do contato via Digisac caso não venham completos no payload
+    // 2. Resolver telefone, nome e ticket atual do contato via Digisac caso necessário
     let telefoneBruto = evento.telefonePayload || '';
     let nomeContato = evento.nomePayload || '';
+    let contactJsonCache: any = null;
     if (!telefoneBruto || !nomeContato) {
       const contactResp = await fetch(`${digisacUrl}/api/v1/contacts/${encodeURIComponent(evento.contactId)}`, {
         headers: { 'Authorization': `Bearer ${digisacToken}` },
       });
       if (contactResp.ok) {
-        const contactJson = await contactResp.json();
-        telefoneBruto = telefoneBruto || String(contactJson?.data?.number || contactJson?.number || '');
-        nomeContato = nomeContato || String(contactJson?.name || contactJson?.internalName || '');
+        contactJsonCache = await contactResp.json();
+        telefoneBruto = telefoneBruto || String(contactJsonCache?.data?.number || contactJsonCache?.number || '');
+        nomeContato = nomeContato || String(contactJsonCache?.name || contactJsonCache?.internalName || '');
       }
     }
 
     const telefoneNorm = normalizarTelefone(telefoneBruto);
     if (!telefoneNorm) {
+      logDecision('ignored', { reason: 'telefone_contato_nao_identificado', contactId: evento.contactId });
       return jsonResponse({ ignored: true, reason: 'telefone_contato_nao_identificado' });
     }
 
     // 3. Trava de Homologação (Whitelist)
     const ehModoWhitelist = config.modo_operacao === 'homologacao_whitelist';
+    const ehLiberadoTesteWhitelist = ehModoWhitelist && config.whitelist_ignorar_travas_teste === true;
     if (ehModoWhitelist && !telefoneNaWhitelist(telefoneNorm, config.whitelist_telefones || [])) {
+      logDecision('ignored', { reason: 'fora_da_whitelist', telefoneNorm });
       return jsonResponse({ ignored: true, reason: 'fora_da_whitelist' });
     }
 
     // 4. Trava de Regime de Horário
     if (config.regime_horario === 'fora_expediente' && estaDentroDoExpedienteBr(new Date(), config.horario_expediente_inicio, config.horario_expediente_fim)) {
+      logDecision('ignored', { reason: 'dentro_do_expediente', telefoneNorm });
       return jsonResponse({ ignored: true, reason: 'dentro_do_expediente' });
     }
 
-    // 5. Buscar atendimento existente (por ticketId ou última sessão nas 24h)
+    // 5. Buscar atendimento existente (por ticketId OU sessão em_triagem por telefone nas últimas 12h)
     let atendimentoAtual: any = null;
     if (evento.ticketId) {
       const porTicket = await sbRest(
@@ -629,15 +653,52 @@ serve(async (req: Request) => {
       if (Array.isArray(porTicket) && porTicket[0]) atendimentoAtual = porTicket[0];
     }
 
+    if (!atendimentoAtual) {
+      const dozeHorasAtrasIso = new Date(Date.now() - 12 * 3600000).toISOString();
+      const porTelefone = await sbRest(
+        supabaseUrl,
+        serviceKey,
+        `claudia_atendimentos?identificador_cliente=eq.${encodeURIComponent(telefoneNorm)}&status=eq.em_triagem&updated_at=gte.${encodeURIComponent(dozeHorasAtrasIso)}&order=updated_at.desc&limit=1`
+      );
+      if (Array.isArray(porTelefone) && porTelefone[0]) {
+        atendimentoAtual = porTelefone[0];
+        logDecision('sessao_recuperada_por_telefone', { atendimentoId: atendimentoAtual.id, telefoneNorm, ticketId: evento.ticketId });
+      }
+    }
+
     if (atendimentoAtual && atendimentoAtual.status !== 'em_triagem') {
+      logDecision('ignored', { reason: `ticket_ja_encerrado:${atendimentoAtual.status}`, telefoneNorm, ticketId: evento.ticketId });
       return jsonResponse({ ignored: true, reason: `ticket_ja_encerrado:${atendimentoAtual.status}` });
+    }
+
+    // 5A. Se é atendimento novo, verificar se o ticket no Digisac já tem atendente humano atribuído (userId)
+    if (!atendimentoAtual && !ehLiberadoTesteWhitelist) {
+      let ticketUserId = String(evento.ticketUserId || '').trim();
+      if (!ticketUserId && evento.ticketId) {
+        try {
+          const tResp = await fetch(`${digisacUrl}/api/v1/tickets/${encodeURIComponent(evento.ticketId)}`, {
+            headers: { 'Authorization': `Bearer ${digisacToken}` },
+          });
+          if (tResp.ok) {
+            const tJson = await tResp.json();
+            ticketUserId = String(tJson?.userId || tJson?.data?.userId || '').trim();
+          }
+        } catch (_) {}
+      }
+      if (!ticketUserId && contactJsonCache?.currentTicket?.userId) {
+        ticketUserId = String(contactJsonCache.currentTicket.userId).trim();
+      }
+      if (ticketUserId) {
+        logDecision('ignored', { reason: 'ticket_ja_atribuido_a_humano', telefoneNorm, ticketUserId });
+        return jsonResponse({ ignored: true, reason: 'ticket_ja_atribuido_a_humano', userId: ticketUserId });
+      }
     }
 
     // 5B. Proteção Pós-Transferência configurável (Desligado / Cooldown / Trava por Departamento)
     const modoTrava = String(config.modo_trava_pos_handoff || 'cooldown_telefone');
     const cooldownHoras = Math.max(1, Number(config.cooldown_pos_handoff_horas || 24));
 
-    if (!atendimentoAtual && modoTrava === 'cooldown_telefone') {
+    if (!atendimentoAtual && !ehLiberadoTesteWhitelist && modoTrava === 'cooldown_telefone') {
       const recentesTel = await sbRest(
         supabaseUrl,
         serviceKey,
@@ -649,6 +710,7 @@ serve(async (req: Request) => {
         if (!Number.isNaN(refMs)) {
           const horasDecorridas = Math.max(0, (Date.now() - refMs) / 3600000);
           if (horasDecorridas < cooldownHoras) {
+            logDecision('ignored', { reason: 'cooldown_pos_handoff_ativo', telefoneNorm, horasDecorridas: Math.round(horasDecorridas * 10) / 10 });
             return jsonResponse({
               ignored: true,
               reason: 'cooldown_pos_handoff_ativo',
@@ -658,7 +720,7 @@ serve(async (req: Request) => {
           }
         }
       }
-    } else if (!atendimentoAtual && modoTrava === 'trava_departamento') {
+    } else if (!atendimentoAtual && !ehLiberadoTesteWhitelist && modoTrava === 'trava_departamento') {
       let deptAtual = String(evento.departmentId || '').trim();
       if (!deptAtual && evento.ticketId) {
         try {
@@ -736,7 +798,8 @@ serve(async (req: Request) => {
           STATUS_VIAGEM_ATIVA.has(String(v.status || '').toLowerCase())
         );
 
-        if (viagemAtiva && config.guardrail_bloquear_viagem_ativa !== false) {
+        if (viagemAtiva && config.guardrail_bloquear_viagem_ativa !== false && !ehLiberadoTesteWhitelist) {
+          logDecision('blocked_active_trip', { telefoneNorm, cliente: cli.nome, destino: viagemAtiva.destino });
           await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos', 'POST', {
             canal: 'whatsapp',
             is_teste: ehModoWhitelist,
@@ -989,7 +1052,7 @@ serve(async (req: Request) => {
       canal: 'whatsapp',
       is_teste: ehModoWhitelist,
       identificador_cliente: telefoneNorm,
-      digisac_ticket_id: evento.ticketId || null,
+      digisac_ticket_id: evento.ticketId || atendimentoAtual?.digisac_ticket_id || null,
       digisac_contact_id: evento.contactId || atendimentoAtual?.digisac_contact_id || null,
       nome_identificado: dadosFinais.nome || nomeContato || null,
       turnos_ia_count: turnosCount,
@@ -1011,6 +1074,15 @@ serve(async (req: Request) => {
       const ins = await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos', 'POST', payloadAtend, 'return=representation');
       if (Array.isArray(ins) && ins[0]?.id) atendimentoId = ins[0].id;
     }
+
+    logDecision('respondido', {
+      telefoneNorm,
+      atendimentoId,
+      status: novoStatus,
+      turnos: turnosCount,
+      consultor: consultorEscolhido.nomeConsultor,
+      digisacUserId: consultorEscolhido.digisacUserId,
+    });
 
     return jsonResponse({
       ok: true,

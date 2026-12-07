@@ -1269,6 +1269,7 @@ export interface ClaudiaConfig {
 
   whitelist_telefones: string[];
   whitelist_instagram: string[];
+  whitelist_ignorar_travas_teste: boolean;
 
   nome_assistente: string;
   tom_de_voz: ClaudiaTomDeVoz;

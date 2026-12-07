@@ -62,6 +62,7 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
         modo_operacao: 'homologacao_whitelist',
         modo_trava_pos_handoff: 'trava_departamento',
         cooldown_pos_handoff_horas: 12,
+        whitelist_ignorar_travas_teste: true,
         whitelist_telefones: ['(11) 99999-8888'],
         whitelist_instagram: ['MeuPerfilTeste']
       },
@@ -73,6 +74,7 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
     expect(payloadCapturado.modo_operacao).toBe('homologacao_whitelist');
     expect(payloadCapturado.modo_trava_pos_handoff).toBe('trava_departamento');
     expect(payloadCapturado.cooldown_pos_handoff_horas).toBe(12);
+    expect(payloadCapturado.whitelist_ignorar_travas_teste).toBe(true);
     expect(payloadCapturado.whitelist_telefones).toEqual(['5511999998888']);
     expect(payloadCapturado.whitelist_instagram).toEqual(['@meuperfilteste']);
     expect(payloadCapturado.updated_by).toBe('admin-uuid-1');
@@ -320,5 +322,26 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
     expect(res.sucesso).toBe(false);
     expect(res.estado).toBeUndefined();
     expect(res.erro).toContain('GEMINI_API_KEY');
+  });
+
+  it('liberarSessoesTesteWhitelist deve arquivar sessões is_teste ativas e retornar a contagem liberada', async () => {
+    // Setup
+    const selectMock = vi.fn().mockResolvedValue({
+      data: [{ id: 't1' }, { id: 't2' }],
+      error: null
+    });
+    const neqMock = vi.fn().mockReturnValue({ select: selectMock });
+    const eqMock = vi.fn().mockReturnValue({ neq: neqMock });
+    const updateMock = vi.fn().mockReturnValue({ eq: eqMock });
+    vi.mocked(supabase.from).mockReturnValue({ update: updateMock } as any);
+
+    // Action
+    const res = await ClaudiaConfigService.liberarSessoesTesteWhitelist();
+
+    // Assert
+    expect(res.sucesso).toBe(true);
+    expect(res.registrosLiberados).toBe(2);
+    expect(eqMock).toHaveBeenCalledWith('is_teste', true);
+    expect(neqMock).toHaveBeenCalledWith('status', 'arquivado');
   });
 });

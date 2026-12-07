@@ -8,6 +8,7 @@ export interface EventoDigisacClassificado {
   mediaUrl?: string;
   mediaMimeType?: string;
   departmentId?: string;
+  ticketUserId?: string;
   telefonePayload?: string;
   nomePayload?: string;
 }
@@ -105,6 +106,7 @@ export function classificarEventoDigisac(body: any): EventoDigisacClassificado {
     mediaUrl: mediaUrl || undefined,
     mediaMimeType: mediaMimeType || undefined,
     departmentId: String(data.departmentId || data.ticket?.departmentId || '') || undefined,
+    ticketUserId: String(data.userId || data.ticket?.userId || '').trim() || undefined,
     telefonePayload: String(
       data.contact?.data?.number || data.contact?.number || data.number || data.from || ''
     ).trim() || undefined,
@@ -441,4 +443,22 @@ export function avaliarTravaPosHandoff(params: {
   }
 
   return { bloquear: false };
+}
+
+/**
+ * Impede que a Claudia responda quando o ticket no Digisac já está atribuído a um
+ * atendente humano (`ticketUserId` preenchido), exceto se o modo de liberação da Whitelist estiver ativo.
+ */
+export function deveIgnorarPorAtendenteAtribuido(params: {
+  ticketUserId?: string | null;
+  ehLiberadoTesteWhitelist: boolean;
+}): { ignorar: boolean; motivo?: string } {
+  if (params.ehLiberadoTesteWhitelist) {
+    return { ignorar: false };
+  }
+  const uid = String(params.ticketUserId || '').trim();
+  if (uid) {
+    return { ignorar: true, motivo: 'ticket_ja_atribuido_a_humano' };
+  }
+  return { ignorar: false };
 }

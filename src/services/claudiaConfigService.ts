@@ -22,6 +22,7 @@ export const CLAUDIA_CONFIG_PADRAO: ClaudiaConfig = {
 
   whitelist_telefones: [],
   whitelist_instagram: [],
+  whitelist_ignorar_travas_teste: false,
 
   nome_assistente: 'Claudia',
   tom_de_voz: 'acolhedor',
@@ -179,6 +180,8 @@ export class ClaudiaConfigService {
         whitelist_instagram: (config.whitelist_instagram || [])
           .map(u => this.normalizarInstagramWhitelist(u))
           .filter(Boolean),
+        whitelist_ignorar_travas_teste:
+          config.whitelist_ignorar_travas_teste ?? CLAUDIA_CONFIG_PADRAO.whitelist_ignorar_travas_teste,
 
         nome_assistente: (config.nome_assistente || CLAUDIA_CONFIG_PADRAO.nome_assistente).trim(),
         tom_de_voz: config.tom_de_voz || CLAUDIA_CONFIG_PADRAO.tom_de_voz,
@@ -804,6 +807,43 @@ export class ClaudiaConfigService {
       return {
         sucesso: false,
         erro: err?.message || 'Erro ao conectar com a Edge Function claudia-ai.'
+      };
+    }
+  }
+
+  /**
+   * Arquiva sessões de teste anteriores (is_teste = true) para liberar os números da Whitelist
+   * para uma nova rodada limpa de testes. Fail-Fast Transparente.
+   */
+  public static async liberarSessoesTesteWhitelist(): Promise<{
+    sucesso: boolean;
+    registrosLiberados: number;
+    erro?: string;
+  }> {
+    try {
+      const { data, error } = await supabase
+        .from('claudia_atendimentos')
+        .update({
+          status: 'arquivado',
+          motivo_transbordo: 'Liberado manualmente na Whitelist para novo teste',
+          updated_at: new Date().toISOString()
+        })
+        .eq('is_teste', true)
+        .neq('status', 'arquivado')
+        .select('id');
+
+      if (error) throw error;
+
+      return {
+        sucesso: true,
+        registrosLiberados: Array.isArray(data) ? data.length : 0
+      };
+    } catch (err: any) {
+      console.error('[ClaudiaConfigService] Erro ao liberar sessões da Whitelist:', err);
+      return {
+        sucesso: false,
+        registrosLiberados: 0,
+        erro: err?.message || 'Falha ao liberar sessões da Whitelist.'
       };
     }
   }

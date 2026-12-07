@@ -180,6 +180,22 @@ export class ClaudiaConfigTabView {
               </div>
             </div>
           </div>
+
+          <div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="space-y-1 flex-1">
+              ${this.renderSwitch(
+                'claudia-whitelist-ignorar-travas',
+                '🔓 Liberar números da Whitelist para testes (ignorar viagem ativa, consultor atribuído e cooldown)',
+                c.whitelist_ignorar_travas_teste
+              )}
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 pl-1">
+                Atua apenas no modo <strong>Homologação (Whitelist)</strong> para você testar no seu celular mesmo com viagem ativa ou atendente no Digisac. Nunca afeta clientes reais.
+              </p>
+            </div>
+            <button type="button" id="btn-claudia-liberar-whitelist" class="h-[42px] px-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-black hover:bg-amber-100 transition cursor-pointer shrink-0">
+              🔄 Liberar Sessões da Whitelist
+            </button>
+          </div>
         </section>
 
         <!-- BLOCO 3: Tom de Fala, Personalidade & Mensagens -->
@@ -615,6 +631,7 @@ export class ClaudiaConfigTabView {
     this.config.canal_instagram_dm_ativo = chk('claudia-canal-insta-dm');
     this.config.canal_instagram_comentarios_ativo = chk('claudia-canal-insta-com');
     this.config.transcricao_audio_ativa = chk('claudia-transcricao-audio');
+    this.config.whitelist_ignorar_travas_teste = chk('claudia-whitelist-ignorar-travas');
 
     this.config.regime_horario = (val('claudia-regime-horario') as ClaudiaRegimeHorario) || this.config.regime_horario;
     this.config.horario_expediente_inicio = val('claudia-hora-inicio') || this.config.horario_expediente_inicio;
@@ -694,6 +711,26 @@ export class ClaudiaConfigTabView {
         ClaudiaConfigService.normalizarTelefoneWhitelist(v)
       )
     );
+    document.getElementById('btn-claudia-liberar-whitelist')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-claudia-liberar-whitelist') as HTMLButtonElement | null;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Liberando...';
+      }
+      const res = await ClaudiaConfigService.liberarSessoesTesteWhitelist();
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🔄 Liberar Sessões da Whitelist';
+      }
+      if (res.sucesso) {
+        await showCustomAlert(
+          `${res.registrosLiberados} sessão(ões) de teste liberada(s)! Os números da Whitelist já podem iniciar um novo atendimento limpo.`,
+          'Whitelist Liberada'
+        );
+      } else {
+        await showCustomAlert(res.erro || 'Erro ao liberar sessões da Whitelist.', 'Erro');
+      }
+    });
     document.getElementById('claudia-btn-add-insta')?.addEventListener('click', () =>
       addTag('claudia-input-whitelist-insta', this.config.whitelist_instagram, v =>
         ClaudiaConfigService.normalizarInstagramWhitelist(v)
