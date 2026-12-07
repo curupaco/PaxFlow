@@ -718,11 +718,14 @@ export class ClaudiaConfigService {
           .from('orcamentos')
           .insert({
             nome_cliente: nomeLead,
+            contato: dados.telefone || 'Simulador Interno',
             destino: dest,
+            temperatura: 'Quente',
+            tags: ['Claudia IA', 'Teste'],
             status: 'SOLICITADO',
             origem: 'Simulador Claudia IA',
             consultor_id: params.consultorId,
-            observacoes: resumoNota
+            notas_negociacao: resumoNota
           })
           .select('id')
           .single();

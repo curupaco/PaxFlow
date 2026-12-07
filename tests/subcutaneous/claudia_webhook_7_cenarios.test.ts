@@ -80,7 +80,8 @@ describe('Claudia™ Fase 3 — Bateria Subcutânea dos 7 Cenários', () => {
     expect(estadoQualificado.status).toBe('qualificado');
     expect(handoff.sucesso).toBe(true);
     expect(orcamentosInseridos[0].destino).toBe('Cancun');
-    expect(orcamentosInseridos[0].observacoes).toContain('Risk Score™:');
+    expect(orcamentosInseridos[0].contato).toBeTruthy();
+    expect(orcamentosInseridos[0].notas_negociacao).toContain('Risk Score™:');
   });
 
   it('Cenário 2: Múltiplos destinos devem ser desmembrados em cards separados no Kanban', async () => {

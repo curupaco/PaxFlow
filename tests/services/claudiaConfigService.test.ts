@@ -241,6 +241,9 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
     expect(handoffRes.sucesso).toBe(true);
     expect(handoffRes.orcamentosCriadosIds).toEqual(['orc-sim-1', 'orc-sim-2']);
     expect(insertsOrcamentos.map(o => o.destino)).toEqual(['Cancun', 'Maceió']);
+    expect(insertsOrcamentos[0].contato).toBeTruthy();
+    expect(insertsOrcamentos[0].notas_negociacao).toContain('Simulação PaxFlow Claudia™');
+    expect(insertsOrcamentos[0].observacoes).toBeUndefined();
   });
 
   it('processarMensagemComIA deve invocar a Edge Function claudia-ai e retornar novo estado com telemetria de tokens e custo', async () => {

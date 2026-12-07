@@ -980,7 +980,36 @@ serve(async (req: Request) => {
       { autor: 'claudia', texto: respostaTexto, timestamp: new Date().toISOString(), ...(guardrailAcionado ? { guardrail: guardrailAcionado } : {}) },
     ];
 
-    // 11. Se qualificou ou precisou transferir, criar orçamento(s) + transferir fila no Digisac
+    // 10B. Persistir sessão em claudia_atendimentos IMEDIATAMENTE após enviar a resposta
+    // (evita que qualquer falha secundária no Kanban/Digisac congele o status ou repita perguntas)
+    const payloadAtend = {
+      canal: 'whatsapp',
+      is_teste: ehModoWhitelist,
+      identificador_cliente: telefoneNorm,
+      digisac_ticket_id: evento.ticketId || atendimentoAtual?.digisac_ticket_id || null,
+      digisac_contact_id: evento.contactId || atendimentoAtual?.digisac_contact_id || null,
+      nome_identificado: dadosFinais.nome || nomeContato || null,
+      turnos_ia_count: turnosCount,
+      dados_coletados: dadosFinais,
+      historico_mensagens: historicoFinal,
+      status: novoStatus,
+      motivo_transbordo: motivoTransbordo,
+      orcamento_id: atendimentoAtual?.orcamento_id || null,
+      consultor_atribuido_id: consultorEscolhido.consultorId || atendimentoAtual?.consultor_atribuido_id || null,
+      origem_campanha: origemCampanha,
+      meta_referral: metaReferral,
+      updated_at: new Date().toISOString(),
+    };
+
+    let atendimentoId = atendimentoAtual?.id || null;
+    if (atendimentoAtual?.id) {
+      await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${atendimentoAtual.id}`, 'PATCH', payloadAtend);
+    } else {
+      const ins = await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos', 'POST', payloadAtend, 'return=representation');
+      if (Array.isArray(ins) && ins[0]?.id) atendimentoId = ins[0].id;
+    }
+
+    // 11. Se qualificou ou precisou transferir, criar orçamento(s) com schema oficial + transferir no Digisac
     const orcamentosCriadosIds: string[] = [];
     if (novoStatus === 'qualificado') {
       const destinosLista =
@@ -1006,23 +1035,43 @@ serve(async (req: Request) => {
         dadosFinais.cheat_sheet?.alerta_documental ? `Risk Score™: ${dadosFinais.cheat_sheet.alerta_documental}` : '',
       ].filter(Boolean).join(' • ');
 
+      const tagsOrcamento = [
+        'Claudia IA',
+        ...(ehModoWhitelist ? ['Teste'] : []),
+        ...(clienteVipNome ? ['VIP / Recorrente'] : []),
+      ];
+
       for (const dest of destinosLista) {
-        const orcIns = await sbRest(
-          supabaseUrl,
-          serviceKey,
-          'orcamentos',
-          'POST',
-          {
-            nome_cliente: nomeLead,
-            destino: dest,
-            status: 'SOLICITADO',
-            origem: origemOrcamento,
-            consultor_id: consultorEscolhido.consultorId,
-            observacoes: resumoNota,
-          },
-          'return=representation'
-        );
-        if (Array.isArray(orcIns) && orcIns[0]?.id) orcamentosCriadosIds.push(orcIns[0].id);
+        try {
+          const orcIns = await sbRest(
+            supabaseUrl,
+            serviceKey,
+            'orcamentos',
+            'POST',
+            {
+              nome_cliente: nomeLead,
+              contato: telefoneNorm,
+              destino: dest,
+              temperatura: 'Quente',
+              tags: tagsOrcamento,
+              status: 'SOLICITADO',
+              origem: origemOrcamento,
+              consultor_id: consultorEscolhido.consultorId,
+              notas_negociacao: resumoNota,
+            },
+            'return=representation'
+          );
+          if (Array.isArray(orcIns) && orcIns[0]?.id) orcamentosCriadosIds.push(orcIns[0].id);
+        } catch (errOrc) {
+          console.error('[claudia-webhook] Erro ao criar orçamento:', errOrc);
+        }
+      }
+
+      if (atendimentoId && orcamentosCriadosIds[0]) {
+        await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${atendimentoId}`, 'PATCH', {
+          orcamento_id: orcamentosCriadosIds[0],
+          updated_at: new Date().toISOString(),
+        });
       }
 
       await transferirTicketDigisac(
@@ -1052,34 +1101,6 @@ serve(async (req: Request) => {
         `🤖 PaxFlow Claudia: Transbordo para atendimento humano (${motivoTransbordo || novoStatus}).${consultorEscolhido.temOnline ? ` Consultor online: ${consultorEscolhido.nomeConsultor}.` : ''}`,
         consultorEscolhido.temOnline ? consultorEscolhido.digisacUserId : null
       );
-    }
-
-    // 12. Persistir sessão em claudia_atendimentos
-    const payloadAtend = {
-      canal: 'whatsapp',
-      is_teste: ehModoWhitelist,
-      identificador_cliente: telefoneNorm,
-      digisac_ticket_id: evento.ticketId || atendimentoAtual?.digisac_ticket_id || null,
-      digisac_contact_id: evento.contactId || atendimentoAtual?.digisac_contact_id || null,
-      nome_identificado: dadosFinais.nome || nomeContato || null,
-      turnos_ia_count: turnosCount,
-      dados_coletados: dadosFinais,
-      historico_mensagens: historicoFinal,
-      status: novoStatus,
-      motivo_transbordo: motivoTransbordo,
-      orcamento_id: orcamentosCriadosIds[0] || atendimentoAtual?.orcamento_id || null,
-      consultor_atribuido_id: consultorEscolhido.consultorId || atendimentoAtual?.consultor_atribuido_id || null,
-      origem_campanha: origemCampanha,
-      meta_referral: metaReferral,
-      updated_at: new Date().toISOString(),
-    };
-
-    let atendimentoId = atendimentoAtual?.id || null;
-    if (atendimentoAtual?.id) {
-      await sbRest(supabaseUrl, serviceKey, `claudia_atendimentos?id=eq.${atendimentoAtual.id}`, 'PATCH', payloadAtend);
-    } else {
-      const ins = await sbRest(supabaseUrl, serviceKey, 'claudia_atendimentos', 'POST', payloadAtend, 'return=representation');
-      if (Array.isArray(ins) && ins[0]?.id) atendimentoId = ins[0].id;
     }
 
     logDecision('respondido', {

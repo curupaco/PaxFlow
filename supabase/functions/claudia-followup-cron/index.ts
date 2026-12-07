@@ -221,10 +221,13 @@ serve(async (req: Request) => {
               'POST',
               {
                 nome_cliente: `${a.is_teste ? '[TESTE CLAUDIA] ' : ''}${nome || a.identificador_cliente}`,
+                contato: a.identificador_cliente || 'WhatsApp',
                 destino: destino || 'A definir (Resgate)',
+                temperatura: 'Frio',
+                tags: ['Claudia IA', '⚠️ Incompleto / Resgate'],
                 status: 'SOLICITADO',
                 origem: origemIncompleto,
-                observacoes: `⚠️ Incompleto / Resgate — Cliente iniciou triagem via WhatsApp e não respondeu em ${config.tempo_arquivar_abandono_horas || 24}h.`,
+                notas_negociacao: `⚠️ Incompleto / Resgate — Cliente iniciou triagem via WhatsApp e não respondeu em ${config.tempo_arquivar_abandono_horas || 24}h.`,
               },
               'return=representation'
             );
