@@ -330,8 +330,8 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
       data: [{ id: 't1' }, { id: 't2' }],
       error: null
     });
-    const neqMock = vi.fn().mockReturnValue({ select: selectMock });
-    const eqMock = vi.fn().mockReturnValue({ neq: neqMock });
+    const orMock = vi.fn().mockReturnValue({ select: selectMock });
+    const eqMock = vi.fn().mockReturnValue({ or: orMock });
     const updateMock = vi.fn().mockReturnValue({ eq: eqMock });
     vi.mocked(supabase.from).mockReturnValue({ update: updateMock } as any);
 
@@ -341,7 +341,8 @@ describe('ClaudiaConfigService - Testes Subcutâneos (Fase 1)', () => {
     // Assert
     expect(res.sucesso).toBe(true);
     expect(res.registrosLiberados).toBe(2);
+    expect(updateMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'arquivado', digisac_ticket_id: null }));
     expect(eqMock).toHaveBeenCalledWith('is_teste', true);
-    expect(neqMock).toHaveBeenCalledWith('status', 'arquivado');
+    expect(orMock).toHaveBeenCalledWith('status.neq.arquivado,digisac_ticket_id.not.is.null');
   });
 });

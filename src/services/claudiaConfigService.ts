@@ -825,11 +825,12 @@ export class ClaudiaConfigService {
         .from('claudia_atendimentos')
         .update({
           status: 'arquivado',
+          digisac_ticket_id: null,
           motivo_transbordo: 'Liberado manualmente na Whitelist para novo teste',
           updated_at: new Date().toISOString()
         })
         .eq('is_teste', true)
-        .neq('status', 'arquivado')
+        .or('status.neq.arquivado,digisac_ticket_id.not.is.null')
         .select('id');
 
       if (error) throw error;

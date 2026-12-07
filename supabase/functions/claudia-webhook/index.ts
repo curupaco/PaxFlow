@@ -666,6 +666,15 @@ serve(async (req: Request) => {
       }
     }
 
+    if (atendimentoAtual && (atendimentoAtual.status === 'arquivado' || (atendimentoAtual.status !== 'em_triagem' && ehLiberadoTesteWhitelist))) {
+      logDecision('sessao_anterior_reiniciada', {
+        atendimentoIdAnterior: atendimentoAtual.id,
+        statusAnterior: atendimentoAtual.status,
+        ehLiberadoTesteWhitelist,
+      });
+      atendimentoAtual = null;
+    }
+
     if (atendimentoAtual && atendimentoAtual.status !== 'em_triagem') {
       logDecision('ignored', { reason: `ticket_ja_encerrado:${atendimentoAtual.status}`, telefoneNorm, ticketId: evento.ticketId });
       return jsonResponse({ ignored: true, reason: `ticket_ja_encerrado:${atendimentoAtual.status}` });
