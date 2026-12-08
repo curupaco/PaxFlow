@@ -1536,18 +1536,18 @@ export class OrcamentosPage {
     }
 
     modalContent.innerHTML = `
-      <div class="p-6">
-        <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-5">
+      <form id="form-novo-orcamento" class="flex flex-col max-h-[90vh] min-h-0">
+        <div class="shrink-0 px-6 pt-5 pb-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <h3 class="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
             <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" class="w-5 h-5 text-indigo-500 mr-1.5 shrink-0">
               <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0a2 2 0 01-2 2H6a2 2 0 01-2-2m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
             </svg>
             <span>Novo Orçamento (Em Andamento)</span>
           </h3>
-          <button id="btn-close-modal-x" class="text-slate-400 hover:text-rose-500 font-bold transition text-lg">&times;</button>
+          <button id="btn-close-modal-x" type="button" class="text-slate-400 hover:text-rose-500 font-bold transition text-lg">&times;</button>
         </div>
 
-        <form id="form-novo-orcamento" class="space-y-4">
+        <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-4">
           <div>
             <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Nome Completo do Cliente *</label>
             <div class="relative">
@@ -1628,20 +1628,20 @@ export class OrcamentosPage {
             </div>
             <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Ex: Casal, Nacional, Luxo, Disney</p>
           </div>
+        </div>
 
-          <div class="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button id="btn-cancel-modal" type="button" class="h-[42px] px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs tracking-wider rounded-xl transition uppercase flex items-center justify-center cursor-pointer">Cancelar</button>
-            <button id="btn-salvar-novo-orcamento" type="submit" class="h-[42px] px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs tracking-wider rounded-xl shadow-md shadow-indigo-600/15 transition active:scale-95 uppercase flex items-center justify-center gap-1.5 cursor-pointer">
-              <span>💾</span>
-              <span>Salvar Orçamento</span>
-            </button>
-            <button id="btn-salvar-abrir-studio" type="button" class="h-[42px] px-5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs tracking-wider rounded-xl shadow-md shadow-amber-500/20 transition active:scale-95 uppercase flex items-center justify-center gap-1.5 cursor-pointer">
-              <span>✨</span>
-              <span>Salvar e Abrir Studio™</span>
-            </button>
-          </div>
-        </form>
-      </div>
+        <div class="shrink-0 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-end gap-2.5">
+          <button id="btn-cancel-modal" type="button" class="h-[42px] px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs tracking-wider rounded-xl transition uppercase flex items-center justify-center cursor-pointer">Cancelar</button>
+          <button id="btn-salvar-novo-orcamento" type="submit" class="h-[42px] px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs tracking-wider rounded-xl shadow-md shadow-indigo-600/15 transition active:scale-95 uppercase flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>💾</span>
+            <span>Salvar Orçamento</span>
+          </button>
+          <button id="btn-salvar-abrir-studio" type="button" class="h-[42px] px-5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs tracking-wider rounded-xl shadow-md shadow-amber-500/20 transition active:scale-95 uppercase flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>✨</span>
+            <span>Salvar e Abrir Studio™</span>
+          </button>
+        </div>
+      </form>
     `;
 
     let selectedDestinoId: string | null = null;
@@ -3507,8 +3507,8 @@ export class OrcamentosPage {
     if (!portal) return;
 
     portal.innerHTML = `
-      <div id="modal-overlay" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center opacity-0 transition-opacity duration-200">
-        <div id="modal-content-container" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden transform scale-95 transition-all duration-200 flex flex-col">
+      <div id="modal-overlay" class="fixed inset-0 p-4 overflow-y-auto bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center opacity-0 transition-opacity duration-200">
+        <div id="modal-content-container" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-lg max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden transform scale-95 transition-all duration-200 flex flex-col">
           <!-- Injetado dinamicamente -->
         </div>
       </div>
