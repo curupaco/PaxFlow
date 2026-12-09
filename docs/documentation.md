@@ -2175,6 +2175,24 @@ Não. O PaxFlow é focado em CRM operacional e pós-venda. Recomendamos integra�
 
 ---
 
+### 3.62 Conciliação Bancária N:N (Entradas × Vendas, Dois Medidores & Fechamento Auditável)
+
+Evolução do **PaxFlow FinRecon™** para relacionamento muitos-para-muitos (N:N) entre entradas bancárias e viagens (`VIA-XXXX`):
+
+1. **Tabelas e Colunas Oficiais (`supabase/migrations/20261209_conciliacao_entradas_vendas_nn.sql`)**:
+   - `extratos_conciliacoes_vendas`: tabela pivô N:N registrando `extrato_transacao_id`, `viagem_id` (`ON DELETE RESTRICT`), `produto_viagem_id` (`ON DELETE SET NULL`), `codigo_localizador`, `natureza_alocacao` (`recebimento_cliente` | `repasse_comissao`), `valor_alocado` e `valor_taxa_retencao`.
+   - `fin_categorias_entrada_conciliacao`: cadastro gerenciável de categorias não-venda (com flag `aguardando_venda` para entradas recebidas antes da liberação da venda no PaxFlow).
+   - `formas_recebimento.entra_no_banco`: define quais formas compõem o **Medidor 1 (Cliente)**.
+   - `profiles.acesso_conciliacao_movimentar`: permissão granular restrita aos usuários autorizados a movimentar a conciliação.
+   - `competencias_financeiras_fechadas.status`: controle de trava (`fechado` | `reaberto`) com auditoria de reabertura.
+2. **Parsers & Antiduplicidade**: leitores dedicados para **Santander (`.xlsx`)** (`src/services/xlsxExtratoParser.ts`), **XP (`.csv`)** e **Getnet (`.csv`)** (`src/services/csvExtratoParser.ts`), com `hash_deduplicacao` por conta bancária.
+3. **Dois Medidores Apartados (`src/utils/conciliacaoVendasHelper.ts`)**:
+   - **Medidor 1 (Cliente/Agência)**: compara recebimentos alocados (`recebimento_cliente` + taxas) contra `loc_pagamentos` com `entra_no_banco = true`.
+   - **Medidor 2 (Comissão/Operadora)**: compara repasses alocados (`repasse_comissao` + retenções) contra `comissao + rav + markup` dos produtos ativos.
+4. **Visão na Viagem (`EditTravelModal.ts`)**: card somente-leitura exibindo os dois medidores e depósitos vinculados sem alterar `processo_conferido`.
+
+---
+
 > **PaxFlow** — Gestão de Pós-Venda e Fluxo de Passageiros
 >
 > _Thiago Costa — 2026_

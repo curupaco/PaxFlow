@@ -770,6 +770,13 @@ export class EditTravelModal {
             <div class="mt-4 border-t border-slate-100 dark:border-slate-800/80 pt-4">
               ${cronogramaHTML}
             </div>
+
+            <!-- Conciliação Bancária (Somente Leitura) -->
+            <div id="card-conciliacao-bancaria-viagem" class="mt-4 border-t border-slate-100 dark:border-slate-800/80 pt-4">
+              <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 text-xs text-slate-400">
+                🪙 Carregando resumo de Conciliação Bancária...
+              </div>
+            </div>
           </div>
 
           <!-- ABA 2: PRODUTOS & SERVIÇOS (Layout Dividido em 2 Colunas no Desktop) -->
@@ -1233,6 +1240,7 @@ export class EditTravelModal {
     });
 
     // Carrega e renderiza os múltiplos anexos já salvos para a viagem e cliente
+    void this.renderCardConciliacaoBancaria(v.id);
     this.atualizarListaDocumentosViagem(v.id, v.cliente_id);
 
     // Inicializar comentários da viagem
@@ -4639,6 +4647,68 @@ export class EditTravelModal {
       container.classList.add('scale-95');
       overlay.classList.remove('opacity-100', 'pointer-events-auto');
       overlay.classList.add('opacity-0', 'pointer-events-none');
+    }
+  }
+
+  private async renderCardConciliacaoBancaria(viagemId: string): Promise<void> {
+    const el = document.getElementById('card-conciliacao-bancaria-viagem');
+    if (!el) return;
+
+    const fmt = (val: number) =>
+      new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(val) || 0);
+
+    try {
+      const { ConciliacaoService } = await import('../../services/conciliacaoService');
+      const res = await ConciliacaoService.listarVinculosPorViagem(viagemId);
+      const { vinculos, medidorCliente, medidorComissao } = res;
+
+      el.innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <span>🪙</span>
+              <span>Conciliação Bancária (Somente Leitura)</span>
+            </h4>
+            <span class="text-[10px] font-bold text-slate-400">${vinculos.length} vínculo(s) no banco</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70">
+              <span class="text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-400">Medidor 1 — Cliente (Agência)</span>
+              <div class="text-xs font-black text-slate-800 dark:text-slate-100 mt-0.5">
+                ${medidorCliente.status === 'nao_aplicavel' ? 'Não se aplica' : `${fmt(medidorCliente.valorLiquidado)} / ${fmt(medidorCliente.valorEsperado)}`}
+              </div>
+              ${medidorCliente.status !== 'nao_aplicavel' ? `<div class="text-[10px] text-slate-400">Falta: ${fmt(medidorCliente.saldoPendente)}${medidorCliente.valorTaxasRetencoes > 0 ? ` • Taxas: ${fmt(medidorCliente.valorTaxasRetencoes)}` : ''}</div>` : ''}
+            </div>
+            <div class="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70">
+              <span class="text-[10px] font-black uppercase text-indigo-600 dark:text-indigo-400">Medidor 2 — Comissão (Operadora)</span>
+              <div class="text-xs font-black text-slate-800 dark:text-slate-100 mt-0.5">
+                ${medidorComissao.status === 'nao_aplicavel' ? 'Não se aplica' : `${fmt(medidorComissao.valorLiquidado)} / ${fmt(medidorComissao.valorEsperado)}`}
+              </div>
+              ${medidorComissao.status !== 'nao_aplicavel' ? `<div class="text-[10px] text-slate-400">Falta: ${fmt(medidorComissao.saldoPendente)}${medidorComissao.valorTaxasRetencoes > 0 ? ` • Retenções: ${fmt(medidorComissao.valorTaxasRetencoes)}` : ''}</div>` : ''}
+            </div>
+          </div>
+
+          ${vinculos.length > 0 ? `
+            <div class="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar">
+              ${vinculos.map(v => `
+                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-[11px]">
+                  <div class="min-w-0">
+                    <span class="font-bold text-slate-700 dark:text-slate-200">${v.transacao?.data_transacao ? new Date(v.transacao.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}</span>
+                    <span class="text-slate-400 mx-1">•</span>
+                    <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${v.transacao?.banco_origem || 'Banco'} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})</span>
+                  </div>
+                  <div class="font-black text-emerald-600 dark:text-emerald-400 shrink-0">
+                    ${fmt(v.valor_alocado)}${v.valor_taxa_retencao > 0 ? ` <span class="text-[10px] text-amber-600 font-bold">(+${fmt(v.valor_taxa_retencao)} taxa)</span>` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<p class="text-[11px] text-slate-400">Nenhuma entrada bancária vinculada a esta viagem até o momento.</p>`}
+        </div>
+      `;
+    } catch {
+      el.innerHTML = '';
     }
   }
 }

@@ -13,6 +13,9 @@ export interface TransacaoOFX {
   tipo: 'CREDITO' | 'DEBITO' | 'CREDIT' | 'DEBIT';
   valor: number; // Positivo para créditos, negativo ou absoluto dependendo do contexto
   valorOriginal?: number;
+  valorTaxaOrigem?: number;
+  origemTipo?: string;
+  pagadorNome?: string;
 }
 
 export interface ExtratoOFXResult {

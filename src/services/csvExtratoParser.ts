@@ -141,6 +141,10 @@ interface MapeamentoColunas {
   colData: number;
   colDescricao: number;
   colValor: number;
+  colValorLiquido: number;
+  colValorBruto: number;
+  colTaxa: number;
+  colStatus: number;
   colDocumento: number;
   colCredito: number;
   colDebito: number;
@@ -169,6 +173,10 @@ function identificarCabecalho(linhas: string[], delimitador: string): Mapeamento
     let colData = -1;
     let colDescricao = -1;
     let colValor = -1;
+    let colValorLiquido = -1;
+    let colValorBruto = -1;
+    let colTaxa = -1;
+    let colStatus = -1;
     let colDocumento = -1;
     let colCredito = -1;
     let colDebito = -1;
@@ -177,8 +185,9 @@ function identificarCabecalho(linhas: string[], delimitador: string): Mapeamento
     for (let c = 0; c < colunas.length; c++) {
       const col = colunas[c];
 
-      // Status / Situação (ignora)
+      // Status / Situação (captura para filtrar transações canceladas/estornadas)
       if (col.includes('status') || col.includes('situacao')) {
+        colStatus = c;
         continue;
       }
 
@@ -211,21 +220,42 @@ function identificarCabecalho(linhas: string[], delimitador: string): Mapeamento
         col.includes('lancamento') ||
         col.includes('detalhe') ||
         col.includes('memo') ||
-        col.includes('favorecido')
+        col.includes('favorecido') ||
+        col.includes('bandeira') ||
+        col.includes('produto')
       ) {
-        colDescricao = c;
+        if (colDescricao === -1) colDescricao = c;
         continue;
       }
 
-      // Documento
+      // Documento / NSU / CV / Autorização (Getnet e Bancos)
       if (
         col.includes('documento') ||
         col === 'doc' ||
         col === 'docto' ||
         col.includes('nº doc') ||
-        col.includes('num doc')
+        col.includes('num doc') ||
+        col.includes('nsu') ||
+        col.includes('autorizacao') ||
+        col === 'cv'
       ) {
-        colDocumento = c;
+        if (colDocumento === -1) colDocumento = c;
+        continue;
+      }
+
+      // Taxa / MDR (Getnet)
+      if (col.includes('taxa') || col.includes('mdr') || col === 'desconto') {
+        colTaxa = c;
+        continue;
+      }
+
+      // Valor Líquido / Valor Bruto (Getnet)
+      if (col.includes('liquido')) {
+        colValorLiquido = c;
+        continue;
+      }
+      if (col.includes('bruto')) {
+        colValorBruto = c;
         continue;
       }
 
@@ -252,9 +282,13 @@ function identificarCabecalho(linhas: string[], delimitador: string): Mapeamento
       }
     }
 
-    // Valida se encontramos ao menos Data e (Valor ou Crédito/Débito)
+    // Valida se encontramos ao menos Data e (Valor, Líquido/Bruto ou Crédito/Débito)
     const temData = colData !== -1;
-    const temValor = colValor !== -1 || (colCredito !== -1 && colDebito !== -1);
+    const temValor =
+      colValor !== -1 ||
+      colValorLiquido !== -1 ||
+      colValorBruto !== -1 ||
+      (colCredito !== -1 && colDebito !== -1);
     const temDescricao = colDescricao !== -1;
 
     if (temData && (temValor || temDescricao)) {
@@ -263,6 +297,10 @@ function identificarCabecalho(linhas: string[], delimitador: string): Mapeamento
         colData,
         colDescricao,
         colValor,
+        colValorLiquido,
+        colValorBruto,
+        colTaxa,
+        colStatus,
         colDocumento,
         colCredito,
         colDebito,
@@ -301,8 +339,17 @@ export function parseCSVExtrato(conteudo: string): { transacoes: TransacaoOFX[];
     let descricao: string = '';
     let docRef: string = '';
     let valorFinal: number | null = null;
+    let valorTaxaOrigem: number | undefined = undefined;
 
     if (cabecalho) {
+      // Ignora transações explicitamente canceladas/estornadas/rejeitadas no extrato (ex.: XP/Getnet)
+      if (cabecalho.colStatus !== -1 && colunas[cabecalho.colStatus]) {
+        const stNorm = normalizarTexto(colunas[cabecalho.colStatus]);
+        if (stNorm && /(cancelad|estornad|rejeitad|negad|falh)/.test(stNorm)) {
+          continue;
+        }
+      }
+
       // 1. EXTRAÇÃO VIA CABEÇALHO MAPEADO
       if (cabecalho.colData !== -1 && colunas[cabecalho.colData]) {
         dataIso = normalizarDataExtrato(colunas[cabecalho.colData]);
@@ -316,9 +363,25 @@ export function parseCSVExtrato(conteudo: string): { transacoes: TransacaoOFX[];
         docRef = colunas[cabecalho.colDocumento].trim();
       }
 
-      if (cabecalho.colValor !== -1 && colunas[cabecalho.colValor] !== undefined) {
+      if (cabecalho.colValorLiquido !== -1 && colunas[cabecalho.colValorLiquido] !== undefined) {
+        const valLiq = parseValorMonetario(colunas[cabecalho.colValorLiquido]);
+        const valBru = cabecalho.colValorBruto !== -1 ? parseValorMonetario(colunas[cabecalho.colValorBruto]) : null;
+        const valTax = cabecalho.colTaxa !== -1 ? parseValorMonetario(colunas[cabecalho.colTaxa]) : null;
+        if (valLiq !== null) {
+          valorFinal = valLiq;
+          if (valTax !== null && Math.abs(valTax) > 0) {
+            valorTaxaOrigem = Math.abs(valTax);
+          } else if (valBru !== null && Math.abs(valBru) > Math.abs(valLiq)) {
+            valorTaxaOrigem = Number((Math.abs(valBru) - Math.abs(valLiq)).toFixed(2));
+          }
+        }
+      }
+
+      if (valorFinal === null && cabecalho.colValor !== -1 && colunas[cabecalho.colValor] !== undefined) {
         valorFinal = parseValorMonetario(colunas[cabecalho.colValor]);
-      } else if (cabecalho.colCredito !== -1 || cabecalho.colDebito !== -1) {
+      } else if (valorFinal === null && cabecalho.colValorBruto !== -1 && colunas[cabecalho.colValorBruto] !== undefined) {
+        valorFinal = parseValorMonetario(colunas[cabecalho.colValorBruto]);
+      } else if (valorFinal === null && (cabecalho.colCredito !== -1 || cabecalho.colDebito !== -1)) {
         const valCredito = cabecalho.colCredito !== -1 ? parseValorMonetario(colunas[cabecalho.colCredito]) : null;
         const valDebito = cabecalho.colDebito !== -1 ? parseValorMonetario(colunas[cabecalho.colDebito]) : null;
 
@@ -402,7 +465,8 @@ export function parseCSVExtrato(conteudo: string): { transacoes: TransacaoOFX[];
         documento: docRef,
         tipo,
         valor: Math.abs(valorFinal),
-        valorOriginal: valorFinal
+        valorOriginal: valorFinal,
+        ...(valorTaxaOrigem !== undefined ? { valorTaxaOrigem } : {})
       });
     }
   }

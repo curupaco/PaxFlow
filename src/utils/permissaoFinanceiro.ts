@@ -29,3 +29,20 @@ export function podeAcessarFinanceiro(perfil: any): boolean {
   // Fallback para administradores existentes onde a coluna ainda não foi preenchida
   return perfil.role === 'admin';
 }
+
+/**
+ * Controle estrito de movimentação na Conciliação Bancária (importação, lançamentos manuais,
+ * vínculos N:N, estornos, categorias e fechamento/reabertura de mês).
+ * Liberado apenas para usuários explicitamente marcados com `acesso_conciliacao_movimentar = true`.
+ */
+export function podeMovimentarConciliacao(perfil: any): boolean {
+  if (!perfil) return false;
+  if (!podeAcessarFinanceiro(perfil)) return false;
+
+  const flag =
+    perfil.acesso_conciliacao_movimentar !== undefined
+      ? perfil.acesso_conciliacao_movimentar
+      : perfil.acessoConciliacaoMovimentar;
+
+  return flag === true;
+}

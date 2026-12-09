@@ -16,6 +16,8 @@ export interface PerfilConsultor {
   ativo: boolean;
   acesso_financeiro?: boolean; // Controla se o usuário tem liberação para o módulo Financeiro
   acessoFinanceiro?: boolean; // Suporte camelCase
+  acesso_conciliacao_movimentar?: boolean; // Controla se pode movimentar a Conciliação Bancária
+  acessoConciliacaoMovimentar?: boolean; // Suporte camelCase
   participa_escala?: boolean; // Controla se o funcionário participa e aparece na escala
   participaEscala?: boolean; // Suporte camelCase
   participa_metricas?: boolean; // Controla se o funcionário participa de rankings, metas e gamificação
@@ -1402,6 +1404,112 @@ export interface ClaudiaAiUsageMeta {
   totalTokens: number;
   custoEstimadoUsd: number;
   bypassedLlm?: boolean;
+}
+
+// ============================================================================
+// CONCILIAÇÃO BANCÁRIA N:N (ENTRADAS x VENDAS)
+// ============================================================================
+
+export type OrigemLancamentoBancario = 'extrato_importado' | 'manual';
+
+export type OrigemTipoEntradaBancaria =
+  | 'cliente_direto'
+  | 'maquininha_cartao'
+  | 'operadora_comissao'
+  | 'transferencia_interna'
+  | 'outros';
+
+export type NaturezaAlocacaoVenda = 'recebimento_cliente' | 'repasse_comissao';
+
+export type StatusMedidorConciliacao =
+  | 'nao_aplicavel'
+  | 'sem_entrada'
+  | 'parcial'
+  | 'conciliado'
+  | 'excedente';
+
+export interface FormaRecebimentoConfig {
+  id: string;
+  nome: string;
+  icone?: string;
+  ativo: boolean;
+  entra_no_banco?: boolean;
+}
+
+export interface FinCategoriaEntradaConciliacao {
+  id: string;
+  nome: string;
+  descricao?: string | null;
+  aguardando_venda: boolean;
+  ativo: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ConciliacaoVendaVinculo {
+  id: string;
+  extrato_transacao_id: string;
+  viagem_id: string;
+  produto_viagem_id?: string | null;
+  codigo_localizador?: string | null;
+  natureza_alocacao: NaturezaAlocacaoVenda;
+  valor_alocado: number;
+  valor_taxa_retencao: number;
+  observacoes?: string | null;
+  criado_por?: string | null;
+  created_at?: string;
+  viagem?: {
+    id: string;
+    codigo_ref?: string;
+    destino?: string;
+    data_ida?: string;
+    valor_total?: number;
+    cliente?: { nome?: string } | null;
+  } | null;
+  transacao?: {
+    id: string;
+    data_transacao: string;
+    descricao: string;
+    pagador_nome?: string | null;
+    valor: number;
+    banco_origem?: string | null;
+    conta_bancaria_id?: string | null;
+    origem_tipo?: OrigemTipoEntradaBancaria | null;
+  } | null;
+}
+
+export interface MedidorConciliacaoVenda {
+  valorEsperado: number;
+  valorRecebidoLiquido: number;
+  valorTaxasRetencoes: number;
+  valorLiquidado: number;
+  saldoPendente: number;
+  percentual: number;
+  status: StatusMedidorConciliacao;
+}
+
+export interface ResumoConciliacaoVenda {
+  viagemId: string;
+  codigoRef: string;
+  clienteNome: string;
+  destino: string;
+  dataIda: string;
+  valorTotalViagem: number;
+  medidorCliente: MedidorConciliacaoVenda;
+  medidorComissao: MedidorConciliacaoVenda;
+  vinculos: ConciliacaoVendaVinculo[];
+  produtos: Array<{
+    id: string;
+    tipo: string;
+    fornecedor: string;
+    descricao: string;
+    codigo_reserva?: string;
+    status?: string;
+    comissao?: number;
+    rav?: number;
+    markup?: number;
+  }>;
+  localizadores: string[];
 }
 
 

@@ -1,22 +1,49 @@
 import { supabase, getSessaoAtual } from './supabase';
 import { TransacaoOFX } from './ofxParser';
-import { FinContaPagar } from '../types';
+import {
+  ConciliacaoVendaVinculo,
+  FinCategoriaEntradaConciliacao,
+  FinContaPagar,
+  NaturezaAlocacaoVenda,
+  OrigemLancamentoBancario,
+  OrigemTipoEntradaBancaria,
+  ResumoConciliacaoVenda
+} from '../types';
+import {
+  calcularResumoMedidoresViagem,
+  calcularStatusEntrada,
+  gerarHashesDeduplicacaoLote,
+  inferirOrigemEPagador,
+  validarAlocacoesEntrada
+} from '../utils/conciliacaoVendasHelper';
+import { podeMovimentarConciliacao } from '../utils/permissaoFinanceiro';
 
 export interface ExtratoTransacao {
   id: string;
   lote_id?: string;
+  conta_bancaria_id?: string | null;
   banco_origem?: string;
   data_transacao: string; // YYYY-MM-DD
   descricao: string;
   documento?: string;
   fitid?: string;
   valor: number;
+  valor_taxa_origem?: number;
   tipo: 'CREDITO' | 'DEBITO' | 'CREDIT' | 'DEBIT';
-  status: 'pendente' | 'conciliado' | 'justificado' | 'ignorado';
+  origem_lancamento?: OrigemLancamentoBancario;
+  origem_tipo?: OrigemTipoEntradaBancaria | null;
+  pagador_nome?: string | null;
+  categoria_entrada_id?: string | null;
+  hash_deduplicacao?: string | null;
+  status: 'pendente' | 'parcial' | 'conciliado' | 'justificado' | 'ignorado';
   categoria_nao_venda?: string;
   observacao_justificativa?: string;
   data_conciliacao?: string;
   conciliado_por?: string;
+  total_alocado?: number;
+  saldo_disponivel?: number;
+  vinculos_vendas?: ConciliacaoVendaVinculo[];
+  alerta_repasse_getnet?: boolean;
 }
 
 export interface LocPagamentoPendente {
@@ -57,10 +84,14 @@ export interface ResumoConciliacao {
 export interface FechamentoMes {
   id: string;
   ano_mes: string;
+  status?: 'fechado' | 'reaberto';
   total_conciliado: number;
   total_diferenca?: number;
   data_fechamento: string;
   fechado_por?: string;
+  reaberto_por?: string;
+  reaberto_em?: string;
+  motivo_reabertura?: string;
   observacoes?: string;
 }
 
@@ -76,18 +107,56 @@ export class ConciliacaoService {
     nomeArquivo: string,
     bancoNome: string,
     transacoes: TransacaoOFX[],
-    arquivoBlob?: Blob
-  ): Promise<{ sucesso: boolean; loteId?: string; totalInserido: number; erro?: string }> {
+    arquivoBlob?: Blob,
+    opcoes?: { contaBancariaId?: string; contaNome?: string }
+  ): Promise<{ sucesso: boolean; loteId?: string; totalInserido: number; totalDuplicadasIgnoradas?: number; erro?: string }> {
     try {
       const { user } = await getSessaoAtual();
-      const creditos = transacoes
-        .filter(t => t.tipo === 'CREDITO' || t.tipo === 'CREDIT')
-        .reduce((acc, t) => acc + t.valor, 0);
-      const debitos = transacoes
-        .filter(t => t.tipo === 'DEBITO' || t.tipo === 'DEBIT')
-        .reduce((acc, t) => acc + t.valor, 0);
+      const contaBancariaId = opcoes?.contaBancariaId || undefined;
+      const nomeBancoFinal = opcoes?.contaNome || bancoNome;
 
-      const datas = transacoes.map(t => t.data).filter(Boolean).sort();
+      // Verifica se alguma competência do lote está fechada
+      const competenciasLote = Array.from(new Set(transacoes.map(t => String(t.data || '').slice(0, 7)).filter(Boolean)));
+      for (const comp of competenciasLote) {
+        await this.verificarCompetenciaAberta(comp);
+      }
+
+      // Antiduplicidade determinística por conta bancária
+      const hashes = gerarHashesDeduplicacaoLote(contaBancariaId || nomeBancoFinal, transacoes);
+      let hashesExistentes = new Set<string>();
+      if (hashes.length > 0) {
+        const txQueryBuilder = supabase.from('extratos_bancarios_transacoes') as any;
+        if (txQueryBuilder && typeof txQueryBuilder.select === 'function') {
+          const { data: existentesData, error: dupErr } = await txQueryBuilder
+            .select('hash_deduplicacao')
+            .in('hash_deduplicacao', hashes);
+          if (!dupErr && Array.isArray(existentesData)) {
+            hashesExistentes = new Set(existentesData.map((r: any) => r.hash_deduplicacao).filter(Boolean));
+          }
+        }
+      }
+
+      const transacoesComHash = transacoes
+        .map((t, idx) => ({ t, hash: hashes[idx] }))
+        .filter(item => !hashesExistentes.has(item.hash));
+
+      const duplicadasIgnoradas = transacoes.length - transacoesComHash.length;
+      if (transacoesComHash.length === 0) {
+        return {
+          sucesso: true,
+          totalInserido: 0,
+          totalDuplicadasIgnoradas: duplicadasIgnoradas
+        };
+      }
+
+      const creditos = transacoesComHash
+        .filter(({ t }) => t.tipo === 'CREDITO' || t.tipo === 'CREDIT')
+        .reduce((acc, { t }) => acc + t.valor, 0);
+      const debitos = transacoesComHash
+        .filter(({ t }) => t.tipo === 'DEBITO' || t.tipo === 'DEBIT')
+        .reduce((acc, { t }) => acc + t.valor, 0);
+
+      const datas = transacoesComHash.map(({ t }) => t.data).filter(Boolean).sort();
       const dataInicio = datas[0];
       const dataFim = datas[datas.length - 1];
 
@@ -115,14 +184,16 @@ export class ConciliacaoService {
         }
       }
 
-      // 2. Cria registro do lote com resiliência a schema drift (banco_nome / banco_origem)
+      // 2. Cria registro do lote vinculado à conta bancária oficial
       const lotePayload: any = {
         nome_arquivo: nomeArquivo,
-        banco_nome: bancoNome,
+        banco_nome: nomeBancoFinal,
+        banco_origem: nomeBancoFinal,
+        ...(contaBancariaId ? { conta_bancaria_id: contaBancariaId } : {}),
         arquivo_storage_path: storagePath,
         data_inicio_extrato: dataInicio,
         data_fim_extrato: dataFim,
-        total_registros: transacoes.length,
+        total_registros: transacoesComHash.length,
         total_creditos: creditos,
         total_debitos: debitos,
         criado_por: user?.id
@@ -140,19 +211,28 @@ export class ConciliacaoService {
 
       const loteId = loteData?.id;
 
-      // 3. Insere os itens do extrato
-      const itensPayload = transacoes.map(t => ({
-        lote_id: loteId,
-        banco_nome: bancoNome,
-        banco_origem: bancoNome,
-        data_transacao: t.data,
-        descricao: t.descricao,
-        documento: t.documento || t.documentoRef || null,
-        fitid: t.fitid || null,
-        tipo: t.tipo.startsWith('CRED') ? 'CREDITO' : 'DEBITO',
-        valor: t.valor,
-        status: 'pendente'
-      }));
+      // 3. Insere os itens do extrato com origem inferida, taxa de origem e hash de deduplicação
+      const itensPayload = transacoesComHash.map(({ t, hash }) => {
+        const inferencia = inferirOrigemEPagador(t.descricao, nomeBancoFinal);
+        return {
+          lote_id: loteId,
+          ...(contaBancariaId ? { conta_bancaria_id: contaBancariaId } : {}),
+          banco_nome: nomeBancoFinal,
+          banco_origem: nomeBancoFinal,
+          data_transacao: t.data,
+          descricao: t.descricao,
+          documento: t.documento || t.documentoRef || null,
+          fitid: t.fitid || null,
+          tipo: t.tipo.startsWith('CRED') ? 'CREDITO' : 'DEBITO',
+          valor: t.valor,
+          valor_taxa_origem: t.valorTaxaOrigem || 0,
+          origem_lancamento: 'extrato_importado',
+          origem_tipo: (t.origemTipo as OrigemTipoEntradaBancaria) || inferencia.origemTipo,
+          pagador_nome: t.pagadorNome || inferencia.pagadorNome || null,
+          hash_deduplicacao: hash,
+          status: 'pendente'
+        };
+      });
 
       const { error: itensErr } = await supabase
         .from('extratos_bancarios_transacoes')
@@ -162,12 +242,11 @@ export class ConciliacaoService {
         throw new Error(`Falha ao gravar transações do extrato: ${itensErr.message || itensErr}`);
       }
 
-      if (itensErr) throw itensErr;
-
       return {
         sucesso: true,
         loteId: loteId || undefined,
-        totalInserido: transacoes.length
+        totalInserido: transacoesComHash.length,
+        totalDuplicadasIgnoradas: duplicadasIgnoradas
       };
 
     } catch (err: any) {
@@ -211,22 +290,38 @@ export class ConciliacaoService {
         return [];
       }
 
-      return (data || []).map((t: any) => ({
-        id: t.id,
-        lote_id: t.lote_id,
-        banco_origem: t.banco_origem || t.banco_nome || t.banco || 'Banco Principal',
-        data_transacao: t.data_transacao || t.data_movimento || new Date().toISOString().split('T')[0],
-        descricao: t.descricao || t.descricao_original || 'Sem descrição',
-        documento: t.documento || t.documento_ref,
-        fitid: t.fitid,
-        valor: Number(t.valor) || 0,
-        tipo: t.tipo || t.tipo_movimento || 'CREDITO',
-        status: (t.status || 'pendente').toLowerCase(),
-        categoria_nao_venda: t.categoria_nao_venda || t.justificativa_categoria,
-        observacao_justificativa: t.observacao_justificativa || t.justificativa_obs,
-        data_conciliacao: t.data_conciliacao,
-        conciliado_por: t.conciliado_por
-      }));
+      return (data || []).map((t: any) => {
+        const valorNum = Number(t.valor) || 0;
+        const bancoOrigem = t.banco_origem || t.banco_nome || t.banco || 'Banco Principal';
+        const inferencia = inferirOrigemEPagador(t.descricao || '', bancoOrigem);
+        return {
+          id: t.id,
+          lote_id: t.lote_id,
+          conta_bancaria_id: t.conta_bancaria_id || null,
+          banco_origem: bancoOrigem,
+          data_transacao: t.data_transacao || t.data_movimento || new Date().toISOString().split('T')[0],
+          descricao: t.descricao || t.descricao_original || 'Sem descrição',
+          documento: t.documento || t.documento_ref,
+          fitid: t.fitid,
+          valor: valorNum,
+          valor_taxa_origem: Number(t.valor_taxa_origem) || 0,
+          tipo: t.tipo || t.tipo_movimento || 'CREDITO',
+          origem_lancamento: t.origem_lancamento || 'extrato_importado',
+          origem_tipo: t.origem_tipo || inferencia.origemTipo,
+          pagador_nome: t.pagador_nome || inferencia.pagadorNome || null,
+          categoria_entrada_id: t.categoria_entrada_id || null,
+          hash_deduplicacao: t.hash_deduplicacao || null,
+          status: (t.status || 'pendente').toLowerCase(),
+          categoria_nao_venda: t.categoria_nao_venda || t.justificativa_categoria,
+          observacao_justificativa: t.observacao_justificativa || t.justificativa_obs,
+          data_conciliacao: t.data_conciliacao,
+          conciliado_por: t.conciliado_por,
+          total_alocado: 0,
+          saldo_disponivel: Math.abs(valorNum),
+          vinculos_vendas: [],
+          alerta_repasse_getnet: inferencia.alertaRepasseGetnet
+        };
+      });
     } catch (err) {
       console.error('[Conciliação] Erro inesperado em listarTransacoesExtrato:', err);
       return [];
@@ -572,10 +667,23 @@ export class ConciliacaoService {
   ): ResumoConciliacao {
     const totalExtrato = transacoes.reduce((acc, t) => acc + Math.abs(t.valor), 0);
     const transacoesConciliadas = transacoes.filter(t => t.status === 'conciliado' || t.status === 'justificado');
-    const totalConciliado = transacoesConciliadas.reduce((acc, t) => acc + Math.abs(t.valor), 0);
+    const totalConciliado = transacoes.reduce((acc, t) => {
+      if (t.status === 'conciliado' || t.status === 'justificado') {
+        return acc + Math.abs(t.valor);
+      }
+      if (t.status === 'parcial') {
+        return acc + (Number(t.total_alocado) || 0);
+      }
+      return acc;
+    }, 0);
 
-    const transacoesPendentes = transacoes.filter(t => t.status === 'pendente');
-    const totalPendenteExtrato = transacoesPendentes.reduce((acc, t) => acc + Math.abs(t.valor), 0);
+    const transacoesPendentes = transacoes.filter(t => t.status === 'pendente' || t.status === 'parcial');
+    const totalPendenteExtrato = transacoesPendentes.reduce((acc, t) => {
+      if (t.status === 'parcial') {
+        return acc + Math.max(0, Math.abs(t.valor) - (Number(t.total_alocado) || 0));
+      }
+      return acc + Math.abs(t.valor);
+    }, 0);
 
     const locsSemBanco = pendentesLocs.filter(p => !p.conciliado);
     const totalRecebimentosSemBanco = locsSemBanco.reduce((acc, p) => acc + p.valor, 0);
@@ -748,20 +856,24 @@ export class ConciliacaoService {
    * Reverte conciliação
    */
   public static async reverterConciliacao(transacaoId: string): Promise<void> {
-    // 0. Busca justificativa para detectar se houve baixa de Conta a Pagar
+    // 0. Busca justificativa e data_transacao para detectar Conta a Pagar e checar competência aberta
     let contaPagarId: string | null = null;
     try {
       const { data: txData } = await supabase
         .from('extratos_bancarios_transacoes')
-        .select('observacao_justificativa')
+        .select('observacao_justificativa, data_transacao')
         .eq('id', transacaoId)
         .maybeSingle();
+      if (txData?.data_transacao) {
+        await this.verificarCompetenciaAberta(txData.data_transacao);
+      }
       const obs = txData?.observacao_justificativa || '';
       const match = obs.match(/\(#([0-9a-fA-F-]{36})\)/);
       if (match && match[1]) {
         contaPagarId = match[1];
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.message?.includes('está fechada')) throw e;
       console.warn('Aviso ao verificar conta a pagar vinculada na reversão:', e);
     }
 
@@ -773,7 +885,7 @@ export class ConciliacaoService {
 
     const locIds = (vinculos || []).map(v => v.loc_pagamento_id);
 
-    // 2. Deleta os vínculos
+    // 2. Deleta os vínculos (legado + novo N:N extratos_conciliacoes_vendas)
     try {
       await supabase
         .from('extratos_conciliacoes_vinculos')
@@ -781,6 +893,14 @@ export class ConciliacaoService {
         .eq('extrato_item_id', transacaoId);
     } catch (e) {
       console.warn('Fallback delete vinculos:', e);
+    }
+    try {
+      const tableVendas = supabase.from('extratos_conciliacoes_vendas');
+      if (tableVendas && typeof tableVendas.delete === 'function') {
+        await tableVendas.delete().eq('extrato_transacao_id', transacaoId);
+      }
+    } catch (e) {
+      console.warn('Aviso ao limpar vínculos N:N na reversão:', e);
     }
 
     // 3. Atualiza a transação para pendente
@@ -790,6 +910,7 @@ export class ConciliacaoService {
         status: 'pendente',
         data_conciliacao: null,
         conciliado_por: null,
+        categoria_entrada_id: null,
         categoria_nao_venda: null,
         observacao_justificativa: null
       })
@@ -880,18 +1001,24 @@ export class ConciliacaoService {
     obsFinal?: string
   ): Promise<void> {
     const { user } = await getSessaoAtual();
-    let obs = typeof observacoesOuTotal === 'string' ? observacoesOuTotal : obsFinal;
-    let totalConciliado = typeof observacoesOuTotal === 'number' ? observacoesOuTotal : 0;
+    const obs = typeof observacoesOuTotal === 'string' ? observacoesOuTotal : obsFinal;
+    const totalConciliado = typeof observacoesOuTotal === 'number' ? observacoesOuTotal : 0;
+
+    const payload = {
+      ano_mes: anoMes,
+      status: 'fechado',
+      total_conciliado: totalConciliado,
+      total_diferenca: totalTaxas || 0,
+      fechado_por: user?.id,
+      reaberto_por: null,
+      reaberto_em: null,
+      motivo_reabertura: null,
+      observacoes: obs || null
+    };
 
     const { error } = await supabase
       .from('competencias_financeiras_fechadas')
-      .insert({
-        ano_mes: anoMes,
-        total_conciliado: totalConciliado,
-        total_diferenca: totalTaxas || 0,
-        fechado_por: user?.id,
-        observacoes: obs || null
-      });
+      .upsert(payload, { onConflict: 'ano_mes' });
 
     if (error && error.code !== '42P01') {
       throw error;
@@ -899,7 +1026,60 @@ export class ConciliacaoService {
   }
 
   /**
-   * Lista competências fechadas
+   * Verifica se uma competência (YYYY-MM ou YYYY-MM-DD) está fechada.
+   * Fail-Fast: lança erro se o mês estiver fechado.
+   */
+  public static async verificarCompetenciaAberta(dataOuAnoMes: string): Promise<void> {
+    const anoMes = String(dataOuAnoMes || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(anoMes)) return;
+
+    const compBuilder = supabase.from('competencias_financeiras_fechadas') as any;
+    if (!compBuilder || typeof compBuilder.select !== 'function') return;
+
+    const { data, error } = await compBuilder
+      .select('id, ano_mes, status')
+      .eq('ano_mes', anoMes)
+      .maybeSingle();
+
+    if (error) {
+      throw error;
+    }
+
+    if (data && (data.status || 'fechado') === 'fechado') {
+      const [ano, mes] = anoMes.split('-');
+      throw new Error(`A competência ${mes}/${ano} está fechada. Reabra o mês antes de realizar alterações.`);
+    }
+  }
+
+  /**
+   * Reabre uma competência contábil fechada para permitir ajustes auditáveis.
+   */
+  public static async reabrirCompetencia(anoMes: string, motivo: string): Promise<void> {
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados (Fernanda / Thiago) podem reabrir uma competência.');
+    }
+
+    const motivoLimpo = String(motivo || '').trim();
+    if (!motivoLimpo) {
+      throw new Error('Informe o motivo da reabertura da competência.');
+    }
+
+    const { error } = await supabase
+      .from('competencias_financeiras_fechadas')
+      .update({
+        status: 'reaberto',
+        reaberto_por: user?.id || null,
+        reaberto_em: new Date().toISOString(),
+        motivo_reabertura: motivoLimpo
+      })
+      .eq('ano_mes', anoMes);
+
+    if (error) throw error;
+  }
+
+  /**
+   * Lista competências fechadas / reabertas
    */
   public static async listarFechamentos(): Promise<FechamentoMes[]> {
     try {
@@ -919,15 +1099,564 @@ export class ConciliacaoService {
       return (data || []).map((f: any) => ({
         id: f.id,
         ano_mes: f.ano_mes,
+        status: f.status || 'fechado',
         total_conciliado: Number(f.total_conciliado || f.total_bancario_conciliado) || 0,
         total_diferenca: Number(f.total_diferenca || f.total_taxas_absorvidas) || 0,
         data_fechamento: f.data_fechamento || f.created_at || new Date().toISOString(),
         fechado_por: f.fechado_por,
+        reaberto_por: f.reaberto_por,
+        reaberto_em: f.reaberto_em,
+        motivo_reabertura: f.motivo_reabertura,
         observacoes: f.observacoes
       }));
     } catch (e) {
       return [];
     }
+  }
+
+  // ==========================================================================
+  // MOTOR N:N DE ENTRADAS x VENDAS, CATEGORIAS E LANÇAMENTO MANUAL
+  // ==========================================================================
+
+  /**
+   * Lista categorias de entrada não-venda / aguardando liberação de venda.
+   */
+  public static async listarCategoriasEntrada(apenasAtivas: boolean = true): Promise<FinCategoriaEntradaConciliacao[]> {
+    let query = supabase
+      .from('fin_categorias_entrada_conciliacao')
+      .select('*')
+      .order('nome', { ascending: true });
+
+    if (apenasAtivas) {
+      query = query.eq('ativo', true);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data || []) as FinCategoriaEntradaConciliacao[];
+  }
+
+  /**
+   * Cria ou atualiza uma categoria de entrada não-venda.
+   */
+  public static async salvarCategoriaEntrada(params: {
+    id?: string;
+    nome: string;
+    descricao?: string;
+    aguardando_venda?: boolean;
+    ativo?: boolean;
+  }): Promise<FinCategoriaEntradaConciliacao> {
+    const { perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada para gerenciar categorias da Conciliação.');
+    }
+
+    const payload = {
+      nome: params.nome.trim(),
+      descricao: params.descricao?.trim() || null,
+      aguardando_venda: params.aguardando_venda === true,
+      ativo: params.ativo !== false,
+      updated_at: new Date().toISOString()
+    };
+
+    if (params.id) {
+      const { data, error } = await supabase
+        .from('fin_categorias_entrada_conciliacao')
+        .update(payload)
+        .eq('id', params.id)
+        .select('*')
+        .single();
+      if (error) throw error;
+      return data as FinCategoriaEntradaConciliacao;
+    }
+
+    const { data, error } = await supabase
+      .from('fin_categorias_entrada_conciliacao')
+      .insert(payload)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data as FinCategoriaEntradaConciliacao;
+  }
+
+  /**
+   * Lança manualmente uma entrada bancária (crédito) vinculada a uma conta bancária oficial.
+   */
+  public static async lancarEntradaManual(params: {
+    dataTransacao: string;
+    valor: number;
+    contaBancariaId: string;
+    contaNome: string;
+    origemTipo: OrigemTipoEntradaBancaria;
+    pagadorNome: string;
+    descricao: string;
+    documento?: string;
+    valorTaxaOrigem?: number;
+  }): Promise<ExtratoTransacao> {
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem lançar entradas na Conciliação.');
+    }
+
+    if (!params.dataTransacao || !params.contaBancariaId || !(Number(params.valor) > 0)) {
+      throw new Error('Preencha Data, Conta Bancária e Valor maior que R$ 0,00.');
+    }
+
+    await this.verificarCompetenciaAberta(params.dataTransacao);
+
+    const payload = {
+      conta_bancaria_id: params.contaBancariaId,
+      banco_nome: params.contaNome,
+      banco_origem: params.contaNome,
+      data_transacao: params.dataTransacao,
+      descricao: params.descricao.trim() || params.pagadorNome.trim() || 'Entrada Manual',
+      pagador_nome: params.pagadorNome.trim() || null,
+      documento: params.documento?.trim() || null,
+      tipo: 'CREDITO',
+      valor: Number(Number(params.valor).toFixed(2)),
+      valor_taxa_origem: Math.max(0, Number(params.valorTaxaOrigem) || 0),
+      origem_lancamento: 'manual',
+      origem_tipo: params.origemTipo,
+      status: 'pendente',
+      conciliado_por: user?.id || null
+    };
+
+    const { data, error } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .insert(payload)
+      .select('*')
+      .single();
+
+    if (error) throw error;
+
+    return {
+      ...data,
+      valor: Number(data.valor) || 0,
+      valor_taxa_origem: Number(data.valor_taxa_origem) || 0,
+      total_alocado: 0,
+      saldo_disponivel: Number(data.valor) || 0,
+      vinculos_vendas: []
+    } as ExtratoTransacao;
+  }
+
+  /**
+   * Lista vínculos N:N de extratos_conciliacoes_vendas com dados da viagem e da transação.
+   */
+  public static async listarVinculosVendas(filtros?: {
+    transacaoIds?: string[];
+    viagemId?: string;
+  }): Promise<ConciliacaoVendaVinculo[]> {
+    let query = supabase
+      .from('extratos_conciliacoes_vendas')
+      .select(`
+        *,
+        viagem:viagens(id, codigo_ref, destino, data_ida, valor_total, cliente:cliente_id(nome)),
+        transacao:extratos_bancarios_transacoes(id, data_transacao, descricao, pagador_nome, valor, banco_origem, conta_bancaria_id, origem_tipo)
+      `)
+      .order('created_at', { ascending: false });
+
+    if (filtros?.viagemId) {
+      query = query.eq('viagem_id', filtros.viagemId);
+    }
+    if (filtros?.transacaoIds && filtros.transacaoIds.length > 0) {
+      query = query.in('extrato_transacao_id', filtros.transacaoIds);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    return (data || []).map((v: any) => ({
+      ...v,
+      valor_alocado: Number(v.valor_alocado) || 0,
+      valor_taxa_retencao: Number(v.valor_taxa_retencao) || 0
+    })) as ConciliacaoVendaVinculo[];
+  }
+
+  /**
+   * Lista vendas (viagens) consolidadas com seus dois medidores apartados:
+   * - Medidor 1: Recebimento de Cliente (formas com entra_no_banco = true)
+   * - Medidor 2: Comissão / Repasse (comissão + rav + markup de produtos ativos)
+   */
+  public static async listarVendasParaConciliacao(options?: {
+    dataInicio?: string;
+    dataFim?: string;
+  }): Promise<ResumoConciliacaoVenda[]> {
+    let query = supabase
+      .from('viagens')
+      .select(`
+        id,
+        codigo_ref,
+        destino,
+        data_ida,
+        valor_total,
+        status,
+        codigo_localizador,
+        created_at,
+        cliente:cliente_id(nome),
+        produtos_viagem(id, tipo, fornecedor, descricao, codigo_reserva, status, comissao, rav, markup),
+        loc_pagamentos(id, codigo_localizador, valor, formas_recebimento(id, nome, entra_no_banco))
+      `)
+      .neq('status', 'cancelada')
+      .order('created_at', { ascending: false })
+      .limit(400);
+
+    if (options?.dataInicio) {
+      query = query.gte('created_at', options.dataInicio);
+    }
+    if (options?.dataFim) {
+      query = query.lte('created_at', options.dataFim);
+    }
+
+    const { data: viagensData, error: vErr } = await query;
+    if (vErr) throw vErr;
+
+    const viagens = Array.isArray(viagensData) ? viagensData : [];
+    const viagemIds = viagens.map((v: any) => v.id);
+
+    let vinculos: ConciliacaoVendaVinculo[] = [];
+    if (viagemIds.length > 0) {
+      const { data: vincData, error: vincErr } = await supabase
+        .from('extratos_conciliacoes_vendas')
+        .select(`
+          *,
+          transacao:extratos_bancarios_transacoes(id, data_transacao, descricao, pagador_nome, valor, banco_origem, conta_bancaria_id, origem_tipo)
+        `)
+        .in('viagem_id', viagemIds)
+        .order('created_at', { ascending: false });
+
+      if (vincErr) throw vincErr;
+      vinculos = (vincData || []).map((v: any) => ({
+        ...v,
+        valor_alocado: Number(v.valor_alocado) || 0,
+        valor_taxa_retencao: Number(v.valor_taxa_retencao) || 0
+      }));
+    }
+
+    const vinculosPorViagem = new Map<string, ConciliacaoVendaVinculo[]>();
+    for (const v of vinculos) {
+      const lista = vinculosPorViagem.get(v.viagem_id) || [];
+      lista.push(v);
+      vinculosPorViagem.set(v.viagem_id, lista);
+    }
+
+    return viagens.map((v: any) => {
+      const locPags = Array.isArray(v.loc_pagamentos) ? v.loc_pagamentos : [];
+      const produtos = Array.isArray(v.produtos_viagem) ? v.produtos_viagem : [];
+      const vincs = vinculosPorViagem.get(v.id) || [];
+
+      const { medidorCliente, medidorComissao } = calcularResumoMedidoresViagem({
+        locPagamentos: locPags.map((lp: any) => ({
+          valor: Number(lp.valor) || 0,
+          entraNoBanco: lp.formas_recebimento?.entra_no_banco !== false
+        })),
+        produtos,
+        vinculos: vincs
+      });
+
+      const locsSet = new Set<string>();
+      if (v.codigo_localizador) locsSet.add(String(v.codigo_localizador).trim());
+      for (const lp of locPags) {
+        if (lp.codigo_localizador) locsSet.add(String(lp.codigo_localizador).trim());
+      }
+      for (const p of produtos) {
+        if (p.codigo_reserva) locsSet.add(String(p.codigo_reserva).trim());
+      }
+
+      return {
+        viagemId: v.id,
+        codigoRef: v.codigo_ref || 'S/REF',
+        clienteNome: v.cliente?.nome || 'Cliente não identificado',
+        destino: v.destino || '',
+        dataIda: v.data_ida || '',
+        valorTotalViagem: Number(v.valor_total) || 0,
+        medidorCliente,
+        medidorComissao,
+        vinculos: vincs,
+        produtos,
+        localizadores: Array.from(locsSet).filter(Boolean)
+      } as ResumoConciliacaoVenda;
+    });
+  }
+
+  /**
+   * Retorna os vínculos e o resumo dos 2 medidores para uma viagem específica (modo leitura em EditTravelModal).
+   */
+  public static async listarVinculosPorViagem(viagemId: string): Promise<{
+    vinculos: ConciliacaoVendaVinculo[];
+    medidorCliente: ReturnType<typeof calcularResumoMedidoresViagem>['medidorCliente'];
+    medidorComissao: ReturnType<typeof calcularResumoMedidoresViagem>['medidorComissao'];
+  }> {
+    const [{ data: viagem, error: vErr }, vinculos] = await Promise.all([
+      supabase
+        .from('viagens')
+        .select(`
+          id,
+          produtos_viagem(id, status, comissao, rav, markup),
+          loc_pagamentos(id, valor, formas_recebimento(id, entra_no_banco))
+        `)
+        .eq('id', viagemId)
+        .maybeSingle(),
+      this.listarVinculosVendas({ viagemId })
+    ]);
+
+    if (vErr) throw vErr;
+
+    const locPags = Array.isArray(viagem?.loc_pagamentos) ? viagem.loc_pagamentos : [];
+    const produtos = Array.isArray(viagem?.produtos_viagem) ? viagem.produtos_viagem : [];
+
+    const { medidorCliente, medidorComissao } = calcularResumoMedidoresViagem({
+      locPagamentos: locPags.map((lp: any) => ({
+        valor: Number(lp.valor) || 0,
+        entraNoBanco: lp.formas_recebimento?.entra_no_banco !== false
+      })),
+      produtos,
+      vinculos
+    });
+
+    return { vinculos, medidorCliente, medidorComissao };
+  }
+
+  /**
+   * Recalcula e persiste o status (pendente | parcial | conciliado) de uma entrada bancária.
+   */
+  private static async atualizarStatusTransacaoPorVinculos(
+    transacaoId: string,
+    valorEntrada: number,
+    userId?: string | null
+  ): Promise<'pendente' | 'parcial' | 'conciliado' | 'justificado'> {
+    const { data: vincs, error: vErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .select('valor_alocado')
+      .eq('extrato_transacao_id', transacaoId);
+
+    if (vErr) throw vErr;
+
+    const totalAlocado = (vincs || []).reduce((acc: number, v: any) => acc + (Number(v.valor_alocado) || 0), 0);
+    const novoStatus = calcularStatusEntrada(valorEntrada, totalAlocado);
+
+    const updatePayload: any = {
+      status: novoStatus,
+      data_conciliacao: novoStatus === 'pendente' ? null : new Date().toISOString(),
+      conciliado_por: novoStatus === 'pendente' ? null : (userId || null)
+    };
+    if (novoStatus !== 'pendente') {
+      updatePayload.categoria_entrada_id = null;
+      updatePayload.categoria_nao_venda = null;
+      updatePayload.observacao_justificativa = null;
+    }
+
+    const { error: uErr } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .update(updatePayload)
+      .eq('id', transacaoId);
+
+    if (uErr) throw uErr;
+    return novoStatus;
+  }
+
+  /**
+   * Fluxo 1 Entrada -> N Vendas (N:N).
+   */
+  public static async vincularEntradaAVendas(params: {
+    transacaoId: string;
+    alocacoes: Array<{
+      viagemId: string;
+      produtoViagemId?: string | null;
+      codigoLocalizador?: string | null;
+      naturezaAlocacao: NaturezaAlocacaoVenda;
+      valorAlocado: number;
+      valorTaxaRetencao?: number;
+      observacoes?: string;
+    }>;
+  }): Promise<{ novoStatus: string; saldoRestante: number }> {
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem conciliar entradas.');
+    }
+
+    const { data: tx, error: txErr } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .select('id, data_transacao, valor, status')
+      .eq('id', params.transacaoId)
+      .single();
+
+    if (txErr) throw txErr;
+
+    await this.verificarCompetenciaAberta(tx.data_transacao);
+
+    const { data: existentes, error: exErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .select('valor_alocado')
+      .eq('extrato_transacao_id', params.transacaoId);
+
+    if (exErr) throw exErr;
+
+    const jaAlocado = (existentes || []).reduce((acc: number, e: any) => acc + (Number(e.valor_alocado) || 0), 0);
+    const validacao = validarAlocacoesEntrada(Number(tx.valor) || 0, jaAlocado, params.alocacoes);
+    if (!validacao.valido) {
+      throw new Error(validacao.erro || 'Valores de alocação inválidos.');
+    }
+
+    const insertPayload = params.alocacoes.map(a => ({
+      extrato_transacao_id: params.transacaoId,
+      viagem_id: a.viagemId,
+      produto_viagem_id: a.produtoViagemId || null,
+      codigo_localizador: a.codigoLocalizador || null,
+      natureza_alocacao: a.naturezaAlocacao,
+      valor_alocado: Number(Number(a.valorAlocado).toFixed(2)),
+      valor_taxa_retencao: Number((Number(a.valorTaxaRetencao) || 0).toFixed(2)),
+      observacoes: a.observacoes?.trim() || null,
+      criado_por: user?.id || null
+    }));
+
+    const { error: insErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .insert(insertPayload);
+
+    if (insErr) throw insErr;
+
+    const novoStatus = await this.atualizarStatusTransacaoPorVinculos(params.transacaoId, Number(tx.valor) || 0, user?.id);
+    return { novoStatus, saldoRestante: validacao.saldoApos };
+  }
+
+  /**
+   * Fluxo inverso: 1 Venda -> N Entradas Bancárias (N:N).
+   */
+  public static async vincularVendaAEntradas(params: {
+    viagemId: string;
+    produtoViagemId?: string | null;
+    codigoLocalizador?: string | null;
+    naturezaAlocacao: NaturezaAlocacaoVenda;
+    alocacoes: Array<{
+      transacaoId: string;
+      valorAlocado: number;
+      valorTaxaRetencao?: number;
+      observacoes?: string;
+    }>;
+  }): Promise<void> {
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem conciliar vendas.');
+    }
+
+    if (!params.alocacoes || params.alocacoes.length === 0) {
+      throw new Error('Selecione ao menos uma entrada bancária.');
+    }
+
+    for (const item of params.alocacoes) {
+      const { data: tx, error: txErr } = await supabase
+        .from('extratos_bancarios_transacoes')
+        .select('id, data_transacao, valor')
+        .eq('id', item.transacaoId)
+        .single();
+      if (txErr) throw txErr;
+
+      await this.verificarCompetenciaAberta(tx.data_transacao);
+
+      const { data: existentes, error: exErr } = await supabase
+        .from('extratos_conciliacoes_vendas')
+        .select('valor_alocado')
+        .eq('extrato_transacao_id', item.transacaoId);
+      if (exErr) throw exErr;
+
+      const jaAlocado = (existentes || []).reduce((acc: number, e: any) => acc + (Number(e.valor_alocado) || 0), 0);
+      const validacao = validarAlocacoesEntrada(Number(tx.valor) || 0, jaAlocado, [item]);
+      if (!validacao.valido) {
+        throw new Error(validacao.erro || 'Saldo insuficiente na entrada selecionada.');
+      }
+
+      const { error: insErr } = await supabase
+        .from('extratos_conciliacoes_vendas')
+        .insert({
+          extrato_transacao_id: item.transacaoId,
+          viagem_id: params.viagemId,
+          produto_viagem_id: params.produtoViagemId || null,
+          codigo_localizador: params.codigoLocalizador || null,
+          natureza_alocacao: params.naturezaAlocacao,
+          valor_alocado: Number(Number(item.valorAlocado).toFixed(2)),
+          valor_taxa_retencao: Number((Number(item.valorTaxaRetencao) || 0).toFixed(2)),
+          observacoes: item.observacoes?.trim() || null,
+          criado_por: user?.id || null
+        });
+      if (insErr) throw insErr;
+
+      await this.atualizarStatusTransacaoPorVinculos(item.transacaoId, Number(tx.valor) || 0, user?.id);
+    }
+  }
+
+  /**
+   * Estorno cirúrgico de um único vínculo N:N, devolvendo o saldo para a entrada.
+   */
+  public static async removerVinculoVenda(vinculoId: string): Promise<void> {
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem estornar vínculos.');
+    }
+
+    const { data: vinculo, error: vErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .select('id, extrato_transacao_id')
+      .eq('id', vinculoId)
+      .single();
+
+    if (vErr) throw vErr;
+
+    const { data: tx, error: txErr } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .select('id, data_transacao, valor')
+      .eq('id', vinculo.extrato_transacao_id)
+      .single();
+
+    if (txErr) throw txErr;
+
+    await this.verificarCompetenciaAberta(tx.data_transacao);
+
+    const { error: delErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .delete()
+      .eq('id', vinculoId);
+
+    if (delErr) throw delErr;
+
+    await this.atualizarStatusTransacaoPorVinculos(tx.id, Number(tx.valor) || 0, user?.id);
+  }
+
+  /**
+   * Justifica uma entrada não-venda vinculando a uma categoria oficial gerenciável.
+   */
+  public static async justificarEntradaComCategoria(params: {
+    transacaoId: string;
+    categoriaId: string | null;
+    categoriaNome: string;
+    observacao: string;
+  }): Promise<void> {
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem justificar entradas.');
+    }
+
+    const { data: tx, error: txErr } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .select('id, data_transacao')
+      .eq('id', params.transacaoId)
+      .single();
+
+    if (txErr) throw txErr;
+    await this.verificarCompetenciaAberta(tx.data_transacao);
+
+    const { error } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .update({
+        status: 'justificado',
+        categoria_entrada_id: params.categoriaId || null,
+        categoria_nao_venda: params.categoriaNome,
+        observacao_justificativa: params.observacao.trim(),
+        data_conciliacao: new Date().toISOString(),
+        conciliado_por: user?.id || null
+      })
+      .eq('id', params.transacaoId);
+
+    if (error) throw error;
   }
 
   /**

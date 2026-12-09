@@ -456,6 +456,7 @@ export class CadastrosPage {
                         <tr class="border-b border-slate-100 dark:border-slate-800 text-[9px] font-black text-slate-400 uppercase tracking-widest bg-slate-50 dark:bg-slate-950">
                           <th class="py-2.5 px-3 w-14 text-center">Ícone</th>
                           <th class="py-2.5 px-3">Tipo de Recebimento</th>
+                          <th class="py-2.5 px-3 w-36 text-center">Entra no Banco?</th>
                           <th class="py-2.5 px-3 w-28 text-center">Status</th>
                           <th class="py-2.5 px-3 text-center w-36 whitespace-nowrap">Ações</th>
                         </tr>
@@ -463,16 +464,22 @@ export class CadastrosPage {
                       <tbody class="divide-y divide-slate-100/60 dark:divide-slate-800/60">
                         ${this.formasRecebimento.length === 0 ? `
                           <tr>
-                            <td colspan="4" class="py-8 text-center text-xs text-slate-400 dark:text-slate-400 font-semibold">
+                            <td colspan="5" class="py-8 text-center text-xs text-slate-400 dark:text-slate-400 font-semibold">
                               Nenhuma forma de recebimento cadastrada.
                             </td>
                           </tr>
                         ` : this.formasRecebimento.map(f => {
                           const isFixo = ['DESCONTO', 'PREJUÍZO'].includes((f.nome || '').trim().toUpperCase());
+                          const entraBanco = !isFixo && f.entra_no_banco !== false;
                           return `
                             <tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors">
                               <td class="py-2.5 px-3 text-center text-lg leading-none">${f.icone || '💵'}</td>
                               <td class="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">${f.nome}</td>
+                              <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${entraBanco ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-800/50' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">
+                                  ${entraBanco ? '🏦 Sim (Agência)' : '🏢 Não / Operadora'}
+                                </span>
+                              </td>
                               <td class="py-2.5 px-3 text-center whitespace-nowrap">
                                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${f.ativo ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/50' : 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200/50 dark:border-rose-800/50'}">
                                   <span class="w-1.5 h-1.5 rounded-full ${f.ativo ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
@@ -534,6 +541,14 @@ export class CadastrosPage {
                       </div>
                       <input type="hidden" id="input-forma-icone" value="${this.selectedIconForma}" />
                     </div>
+
+                    <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+                      <input type="checkbox" id="input-forma-entra-banco" ${this.editandoFormaId ? (this.formasRecebimento.find(f => f.id === this.editandoFormaId)?.entra_no_banco !== false ? 'checked' : '') : 'checked'} class="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer" />
+                      <div>
+                        <span class="block text-xs font-bold text-slate-700 dark:text-slate-200">🏦 Entra no banco da agência?</span>
+                        <span class="block text-[10px] text-slate-400">Marque Sim para PIX, Getnet, Depósito, etc. (compõe o Medidor 1 na Conciliação). Desmarque se for pago direto na operadora.</span>
+                      </div>
+                    </label>
                     
                     <div class="flex gap-2 pt-1">
                       <button type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] tracking-wider rounded-lg shadow-sm transition uppercase cursor-pointer">
@@ -1560,6 +1575,7 @@ export class CadastrosPage {
   private async salvarFormaRecebimento(): Promise<void> {
     const nomeVal = (document.getElementById('input-forma-nome') as HTMLInputElement).value.trim();
     const iconeVal = (document.getElementById('input-forma-icone') as HTMLInputElement).value;
+    const entraNoBancoVal = (document.getElementById('input-forma-entra-banco') as HTMLInputElement)?.checked !== false;
 
     if (!nomeVal) {
       this.showToast('Por favor, insira o Tipo de Recebimento.', 'error');
@@ -1569,6 +1585,7 @@ export class CadastrosPage {
     const payload = {
       nome: nomeVal,
       icone: iconeVal,
+      entra_no_banco: entraNoBancoVal,
       ativo: true
     };
 

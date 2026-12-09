@@ -1,19 +1,29 @@
 import { parseOFX, TransacaoOFX } from '../../services/ofxParser';
 import { parseCSVExtrato } from '../../services/csvExtratoParser';
 import { parsePDFExtrato } from '../../services/pdfExtratoParser';
+import { parseXLSXExtrato } from '../../services/xlsxExtratoParser';
 import { ConciliacaoService } from '../../services/conciliacaoService';
+import { FinPlanoContasService } from '../../services/finPlanoContasService';
+import { FinContaBancaria } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
 
 export class UploadExtratoModal {
   private static overlay: HTMLElement | null = null;
   private static transacoesParseadas: TransacaoOFX[] = [];
   private static arquivoSelecionado: File | null = null;
+  private static contasBancarias: FinContaBancaria[] = [];
   private static onSucessoCallback: (() => void) | null = null;
 
-  public static abrir(onSucesso?: () => void): void {
+  public static async abrir(onSucesso?: () => void): Promise<void> {
     this.onSucessoCallback = onSucesso || null;
     this.transacoesParseadas = [];
     this.arquivoSelecionado = null;
+
+    try {
+      this.contasBancarias = await FinPlanoContasService.listarContasBancarias(true);
+    } catch {
+      this.contasBancarias = [];
+    }
 
     this.overlay = document.createElement('div');
     this.overlay.id = 'modal-upload-extrato-overlay';
@@ -31,35 +41,35 @@ export class UploadExtratoModal {
             </div>
             <div>
               <h2 class="text-base font-black text-slate-800 dark:text-slate-100 tracking-tight">Importar Extrato Bancário</h2>
-              <p class="text-xs text-slate-400 font-medium">Arquivos OFX, CSV ou PDF de qualquer Internet Banking</p>
+              <p class="text-xs text-slate-400 font-medium">Santander (.xlsx), XP (.csv), Getnet (.csv), OFX ou PDF</p>
             </div>
           </div>
           <button id="btn-fechar-upload-extrato" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold p-1">✕</button>
         </div>
 
         <div class="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Banco / Instituição *</label>
-              <select id="select-banco-origem" class="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-100 font-bold text-xs">
-                <option value="Santander">Santander / Santander Empresas</option>
-                <option value="XP Empresas">XP Empresas / XP Investimentos</option>
-                <option value="Itaú Unibanco">Itaú Unibanco</option>
-                <option value="Bradesco">Bradesco</option>
-                <option value="Banco do Brasil">Banco do Brasil</option>
-                <option value="Banco Inter">Banco Inter</option>
-                <option value="Nubank">Nubank</option>
-                <option value="C6 Bank">C6 Bank</option>
-                <option value="Caixa Econômica">Caixa Econômica</option>
-                <option value="Outro Banco">Outro Banco / Conta</option>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Conta Bancária / Carteira *</label>
+              <select id="select-banco-origem" class="w-full h-[42px] px-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-100 font-bold text-xs">
+                ${this.contasBancarias.length > 0
+                  ? this.contasBancarias.map(c => `<option value="${c.id}" data-nome="${c.nome_banco}">${c.nome_banco} (${c.tipo})</option>`).join('')
+                  : `
+                    <option value="" data-nome="Santander">Santander (sem conta vinculada)</option>
+                    <option value="" data-nome="XP Empresas">XP Empresas (sem conta vinculada)</option>
+                    <option value="" data-nome="Getnet">Getnet (sem conta vinculada)</option>
+                  `
+                }
               </select>
+              ${this.contasBancarias.length === 0 ? `<p class="text-[10px] text-amber-600 mt-1 font-semibold">Dica: cadastre suas contas reais em Financeiro &rarr; Plano de Contas.</p>` : ''}
             </div>
 
             <div>
               <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Formatos Suportados</label>
-              <div class="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/60 rounded-xl text-xs font-semibold text-slate-500 flex items-center gap-1.5 flex-wrap">
+              <div class="h-[42px] px-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/60 rounded-xl text-xs font-semibold text-slate-500 flex items-center gap-1.5 flex-wrap">
+                <span class="px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black rounded">.XLSX</span>
+                <span class="px-1.5 py-0.5 bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-400 text-[10px] font-black rounded">.CSV</span>
                 <span class="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 text-[10px] font-black rounded">.OFX</span>
-                <span class="px-1.5 py-0.5 bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-400 text-[10px] font-black rounded">.CSV / .TXT</span>
                 <span class="px-1.5 py-0.5 bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-400 text-[10px] font-black rounded">.PDF</span>
               </div>
             </div>
@@ -67,11 +77,11 @@ export class UploadExtratoModal {
 
           <!-- Dropzone -->
           <div id="dropzone-extrato" class="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50/50 dark:bg-slate-800/30">
-            <input type="file" id="input-file-extrato" accept=".ofx,.csv,.txt,.pdf" class="hidden" />
+            <input type="file" id="input-file-extrato" accept=".xlsx,.ofx,.csv,.txt,.pdf" class="hidden" />
             <div class="flex flex-col items-center">
               <span class="text-3xl mb-2">📥</span>
               <p class="text-xs font-bold text-slate-700 dark:text-slate-200">Arraste e solte o arquivo do extrato aqui</p>
-              <p class="text-[11px] text-slate-400 mt-1">OFX, CSV ou PDF (Santander, XP, Itaú, Bradesco, Inter, Nubank)</p>
+              <p class="text-[11px] text-slate-400 mt-1">Santander (.xlsx), XP (.csv), Getnet (.csv), OFX ou PDF</p>
             </div>
           </div>
 
@@ -187,7 +197,10 @@ export class UploadExtratoModal {
     const nome = file.name.toLowerCase();
 
     try {
-      if (nome.endsWith('.pdf')) {
+      if (nome.endsWith('.xlsx')) {
+        const res = await parseXLSXExtrato(file);
+        this.transacoesParseadas = res.transacoes;
+      } else if (nome.endsWith('.pdf')) {
         const res = await parsePDFExtrato(file);
         this.transacoesParseadas = res.transacoes;
       } else if (nome.endsWith('.ofx')) {
@@ -269,14 +282,17 @@ export class UploadExtratoModal {
     }
 
     try {
-      const bancoNome = bancoSelect?.value || 'Banco Principal';
-      const nomeArquivo = this.arquivoSelecionado?.name || 'extrato_bancario.ofx';
+      const selectedOpt = bancoSelect?.selectedOptions?.[0];
+      const contaBancariaId = bancoSelect?.value || undefined;
+      const bancoNome = selectedOpt?.getAttribute('data-nome') || selectedOpt?.textContent || 'Banco Principal';
+      const nomeArquivo = this.arquivoSelecionado?.name || 'extrato_bancario.xlsx';
 
       const res = await ConciliacaoService.importarLoteExtrato(
         nomeArquivo,
         bancoNome,
         this.transacoesParseadas,
-        this.arquivoSelecionado || undefined
+        this.arquivoSelecionado || undefined,
+        { contaBancariaId, contaNome: bancoNome }
       );
 
       if (!res.sucesso) {
@@ -284,6 +300,13 @@ export class UploadExtratoModal {
       }
 
       this.fechar();
+      const dupMsg = res.totalDuplicadasIgnoradas && res.totalDuplicadasIgnoradas > 0
+        ? `\n\n🛡️ Antiduplicidade: ${res.totalDuplicadasIgnoradas} lançamento(s) já existente(s) foram ignorados automaticamente.`
+        : '';
+      await showCustomAlert(
+        `${res.totalInserido} novo(s) lançamento(s) importado(s) em ${bancoNome}.${dupMsg}`,
+        'Importação Concluída'
+      );
       if (this.onSucessoCallback) {
         this.onSucessoCallback();
       }

@@ -1161,6 +1161,14 @@ export class ConfiguracoesPage {
             <input type="checkbox" id="input-ec-acesso-financeiro" ${podeAcessarFinanceiro(c) ? 'checked' : ''} class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
           </div>
 
+          <div class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-800/40">
+            <div>
+              <label class="text-xs font-bold text-slate-700 dark:text-slate-200 block">🪙 Movimentação na Conciliação Bancária</label>
+              <span class="text-[10px] text-slate-400 block">Autoriza importar extratos, lançar entradas manuais, vincular vendas, estornar e fechar/reabrir meses (ex.: Fernanda e Thiago).</span>
+            </div>
+            <input type="checkbox" id="input-ec-acesso-conciliacao-movimentar" ${(c.acesso_conciliacao_movimentar ?? c.acessoConciliacaoMovimentar) === true ? 'checked' : ''} class="w-4 h-4 accent-emerald-600 rounded cursor-pointer" />
+          </div>
+
           <div class="border-t border-slate-100 dark:border-slate-800 pt-4">
             <h3 class="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1.5">Alterar Senha do Consultor</h3>
             <p class="text-[10px] text-slate-400 dark:text-slate-400 mb-2 font-semibold italic">Nota de desenvolvimento: você pode alterar diretamente a senha do usuário preenchendo o campo abaixo.</p>
@@ -1243,6 +1251,7 @@ export class ConfiguracoesPage {
       const participaEscalaVal = (overlay.querySelector('#input-ec-participa-escala') as HTMLInputElement).checked;
       const participaMetricasVal = (overlay.querySelector('#input-ec-participa-metricas') as HTMLInputElement)?.checked ?? true;
       const acessoFinanceiroVal = (overlay.querySelector('#input-ec-acesso-financeiro') as HTMLInputElement)?.checked || roleVal === 'financeiro';
+      const acessoConciliacaoMovVal = (overlay.querySelector('#input-ec-acesso-conciliacao-movimentar') as HTMLInputElement)?.checked === true;
       const senhaVal = (overlay.querySelector('#input-ec-senha') as HTMLInputElement).value;
 
       if (!nomeVal) return;
@@ -1265,6 +1274,7 @@ export class ConfiguracoesPage {
             participa_escala: participaEscalaVal,
             participa_metricas: participaMetricasVal,
             acesso_financeiro: acessoFinanceiroVal,
+            acesso_conciliacao_movimentar: acessoConciliacaoMovVal,
             avatar_url: selectedAvatarId
           };
 
@@ -1312,12 +1322,14 @@ export class ConfiguracoesPage {
           this.consultores[idx].participaMetricas = participaMetricasVal;
           this.consultores[idx].acesso_financeiro = acessoFinanceiroVal;
           this.consultores[idx].acessoFinanceiro = acessoFinanceiroVal;
+          this.consultores[idx].acesso_conciliacao_movimentar = acessoConciliacaoMovVal;
+          this.consultores[idx].acessoConciliacaoMovimentar = acessoConciliacaoMovVal;
         }
 
         // Se for a si mesmo, dispara o evento de sincronização geral do app
         if (isSelf) {
           window.dispatchEvent(new CustomEvent('paxflow-profile-updated', {
-            detail: { nome: nomeVal, avatar_url: selectedAvatarId, acesso_financeiro: acessoFinanceiroVal }
+            detail: { nome: nomeVal, avatar_url: selectedAvatarId, acesso_financeiro: acessoFinanceiroVal, acesso_conciliacao_movimentar: acessoConciliacaoMovVal }
           }));
         }
 
