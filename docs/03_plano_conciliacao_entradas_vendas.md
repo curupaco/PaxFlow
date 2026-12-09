@@ -1,7 +1,8 @@
 # Plano de Conciliação Bancária de Entradas × Vendas (N:N)
 
 **Data:** 2026-12-09  
-**Versão:** 2.0 — Especificação Fechada (Aguardando Autorização para Desenvolvimento)
+**Versão:** 2.1 — Implementado e Validado (Pronto para Homologação com o Time Financeiro)  
+**Validação Técnica:** 25 cenários subcutâneos (`tests/subcutaneous/conciliacaoVendasNN.test.ts`), suíte completa (111 arquivos / 874 testes) e `npm run build` aprovados.
 
 ---
 
@@ -165,21 +166,31 @@ erDiagram
     }
 ```
 
-### Prévia da Migration (`supabase/migrations/20261209_conciliacao_entradas_vendas_nn.sql`)
+### Script SQL Oficial (`supabase/migrations/20261209_conciliacao_entradas_vendas_nn.sql`)
 
 ```sql
 -- ==============================================================================
 -- MIGRATION: Conciliação Bancária N:N (Entradas x Vendas), 2 Medidores,
 --            Categorias Gerenciáveis, Permissões Dedicadas e Reabertura de Mês
+-- Data: 2026-12-09
 -- ==============================================================================
 
 -- 1. Formas de Recebimento: define quais entram no banco da agência (Medidor 1)
 ALTER TABLE public.formas_recebimento
   ADD COLUMN IF NOT EXISTS entra_no_banco BOOLEAN NOT NULL DEFAULT TRUE;
 
+UPDATE public.formas_recebimento
+SET entra_no_banco = FALSE
+WHERE UPPER(TRIM(nome)) IN ('DESCONTO', 'PREJUÍZO', 'PREJUIZO');
+
 -- 2. Perfis: permissão granular para movimentação na Conciliação (Fernanda e Thiago)
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS acesso_conciliacao_movimentar BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Opcional: após rodar esta migration, você pode marcar Fernanda e Thiago pela tela
+-- Configurações -> Usuários, ou executar manualmente:
+-- UPDATE public.profiles SET acesso_conciliacao_movimentar = TRUE
+-- WHERE LOWER(nome) LIKE '%fernanda%' OR LOWER(nome) LIKE '%thiago%';
 
 -- 3. Cadastro gerenciável de Categorias de Entrada Não-Venda / Pendências
 CREATE TABLE IF NOT EXISTS public.fin_categorias_entrada_conciliacao (
@@ -254,7 +265,12 @@ CREATE INDEX IF NOT EXISTS idx_conciliacoes_vendas_transacao
 CREATE INDEX IF NOT EXISTS idx_conciliacoes_vendas_viagem
   ON public.extratos_conciliacoes_vendas (viagem_id);
 
--- 7. Competências Fechadas: suporte a trava e reabertura auditável
+-- 7. Competências Fechadas: remove eventuais duplicatas antigas mantendo a mais recente e cria trava/reabertura
+DELETE FROM public.competencias_financeiras_fechadas a
+USING public.competencias_financeiras_fechadas b
+WHERE a.ano_mes = b.ano_mes
+  AND (a.created_at < b.created_at OR (a.created_at = b.created_at AND a.id::text < b.id::text));
+
 ALTER TABLE public.competencias_financeiras_fechadas
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'fechado'
     CHECK (status IN ('fechado', 'reaberto')),
@@ -305,21 +321,22 @@ NOTIFY pgrst, 'reload schema';
 1. **Permissão Granular (`podeMovimentarConciliacao`):**
    - Em `Configurações -> Usuários`, nova chave **"Pode movimentar Conciliação Bancária (Entradas, Vínculos e Fechamento)"** marcada apenas para **Fernanda** e **Thiago**.
    - Usuários sem essa flag continuam podendo visualizar em modo leitura (se tiverem acesso ao Financeiro), mas botões de importar, lançar, vincular, estornar, gerenciar categorias e fechar/reabrir mês ficam bloqueados.
-2. **Trava Real e Reabertura de Mês:**
+2. **Trava Real, Cálculo Automático e Reabertura de Mês:**
+   - Ao abrir o fechamento, o sistema calcula o **total conciliado**, soma as **taxas/retenções** e alerta caso existam entradas ou saídas ainda pendentes naquela competência.
    - Se a data da entrada estiver em um `ano_mes` com `status = 'fechado'` em `competencias_financeiras_fechadas`, toda movimentação naquela competência é bloqueada no serviço e na tela.
    - Na aba **Fechamentos**, aparece o botão **🔓 Reabrir Mês** (exige motivo, grava `reaberto_por` + `reaberto_em` e libera os ajustes na hora, estilo conferir/desconferir vendas).
 3. **Sub-abas da Conciliação Bancária:**
-   - **Entradas Bancárias:** lista créditos importados e manuais com filtro por Conta, Período, Tipo de Origem e Status, barra de saldo (`Total` • `Alocado` • `Saldo Livre`) e botão de vínculo N:N.
+   - **Entradas a Conciliar:** lista créditos importados e manuais com filtro por Período/Competência (padrão *Últimos 90 dias*, com opção *Ano Atual* e *Todo o Histórico*), Conta Bancária real (`conta_bancaria_id`), Tipo de Origem e busca, barra de saldo (`Total` • `Alocado` • `Saldo Livre`) e modal com **busca remota no banco** para localizar viagens antigas.
    - **Aguardando Venda (Não Liberadas):** lista apenas entradas justificadas como *"Venda recebida ainda não liberada no PaxFlow"*, com botão direto **🔗 Vincular Venda Agora**.
    - **Vendas × Banco (2 Medidores):** espelho da planilha mostrando por venda `VIA-XXXX`: `Cliente`, `Destino / Data`, **Medidor 1 (Cliente)** (`Esperado` vs. `Recebido` + `Taxas`), **Medidor 2 (Comissão)** (`Previsto` vs. `Recebido` + `Retenções`) e botão **🔗 Vincular Entradas**.
    - **Conciliados & Justificados:** histórico com expansão dos vínculos N:N e estorno unitário.
-   - **Saídas (Contas a Pagar):** preserva 100% do fluxo já existente.
+   - **Saídas (Contas a Pagar):** preserva 100% do fluxo já existente (também respeitando competência fechada).
    - **Fechamentos:** histórico de competências com **Fechar Mês** / **Reabrir Mês**.
 4. **Cadastro de Categorias e Formas de Recebimento:**
    - Em `Cadastros -> Formas de Recebimento`: nova coluna/chave **"Entra no banco da agência?"** (`entra_no_banco`).
    - Dentro da Conciliação: modal/painel **"⚙️ Categorias de Entrada"** para criar, editar ou inativar categorias não-venda a qualquer momento.
 5. **Tela de Viagens (`EditTravelModal.ts`):**
-   - Bloco somente-leitura **"Conciliação Bancária"** exibindo os dois medidores e a lista de depósitos vinculados à viagem.
+   - Bloco somente-leitura **"Conciliação Bancária"** visível **exclusivamente para usuários com acesso ao Financeiro** (`podeAcessarFinanceiro`), exibindo os dois medidores e a lista de depósitos vinculados à viagem com atualização automática após edições de pagamentos do localizador.
 
 ---
 
@@ -339,18 +356,29 @@ NOTIFY pgrst, 'reload schema';
 npx vitest run tests/subcutaneous/conciliacaoVendasNN.test.ts tests/services/conciliacao*.test.ts && npm run build
 ```
 
-Cenários obrigatórios (14 cenários):
-1. **1:1 exato** (entrada R$ 5.000,00 ↔ venda R$ 5.000,00).
-2. **1 Venda : N Entradas** (`sem_entrada` → `parcial` → `conciliado`).
-3. **N Vendas : 1 Entrada (Lote)** (rateio de 1 depósito em 3 vendas).
-4. **N:N Misto** com saldos parciais dos dois lados.
-5. **Trava de estouro de saldo** na entrada (rejeita alocação acima do saldo disponível).
-6. **Taxa / Retenção** (entrada R$ 9.680,00 + taxa R$ 320,00 liquidando venda de R$ 10.000,00).
-7. **Dois medidores apartados** em venda mista (`recebimento_cliente` vs. `repasse_comissao`).
-8. **Chave `entra_no_banco`** em `formas_recebimento` filtrando corretamente o Medidor 1.
-9. **Leitura de Santander `.xlsx`, XP `.csv` e Getnet `.csv`** (incluindo pré-preenchimento da taxa MDR Getnet).
-10. **Antiduplicidade (`hash_deduplicacao`)** na reimportação do mesmo arquivo na mesma conta.
-11. **Lançamento manual** + fluxo de **"Venda recebida ainda não liberada"** convertida depois em vínculo N:N.
-12. **Estorno cirúrgico** de 1 vínculo de um lote devolvendo saldo para `parcial`.
-13. **Permissão restrita (`podeMovimentarConciliacao`)**: bloqueia quem não tem a flag, libera Fernanda/Thiago.
-14. **Fechamento e Reabertura de Mês**: bloqueia movimentação em mês fechado e volta a permitir após reabertura auditável.
+### Roteiro de Homologação — Cenários Obrigatórios (14 cenários)
+
+- [ ] **1. 1:1 exato** (entrada R$ 5.000,00 ↔ venda R$ 5.000,00).
+- [ ] **2. 1 Venda : N Entradas** (`sem_entrada` → `parcial` → `conciliado`).
+- [ ] **3. N Vendas : 1 Entrada (Lote)** (rateio de 1 depósito em 3 vendas).
+- [ ] **4. N:N Misto** com saldos parciais dos dois lados.
+- [ ] **5. Trava de estouro de saldo** na entrada (rejeita alocação acima do saldo disponível).
+- [ ] **6. Taxa / Retenção** (entrada R$ 9.680,00 + taxa R$ 320,00 liquidando venda de R$ 10.000,00).
+- [ ] **7. Dois medidores apartados** em venda mista (`recebimento_cliente` vs. `repasse_comissao`).
+- [ ] **8. Chave `entra_no_banco`** em `formas_recebimento` filtrando corretamente o Medidor 1.
+- [ ] **9. Leitura de Santander `.xlsx`, XP `.csv` e Getnet `.csv`** (Santander `.xlsx` e XP `.csv` já validados com extratos reais; **Getnet `.csv`** pronto no layout padrão e sujeito a calibração final quando o time enviar 1 arquivo real).
+- [ ] **10. Antiduplicidade (`hash_deduplicacao`)** na reimportação do mesmo arquivo na mesma conta (preservando 2 lançamentos iguais do mesmo dia).
+- [ ] **11. Lançamento manual + "Venda recebida ainda não liberada"** convertida depois em vínculo N:N pela aba **🕒 Aguardando Venda → 🔗 Vincular Venda Agora**.
+- [ ] **12. Estorno cirúrgico** de 1 vínculo de um lote devolvendo saldo para `parcial`.
+- [ ] **13. Permissão restrita (`podeMovimentarConciliacao`)**: bloqueia quem não tem a flag (somente leitura), libera Fernanda e Thiago.
+- [ ] **14. Fechamento e Reabertura de Mês**: calcula totais, avisa pendências, bloqueia movimentação em mês fechado e volta a permitir após **Reabrir Mês** com motivo.
+
+---
+
+## 8. Checklist de Pré-Requisitos Antes de Iniciar os Testes (Time Financeiro)
+
+- [ ] **1. Banco de Dados & Publicação:** executar o script oficial `supabase/migrations/20261209_conciliacao_entradas_vendas_nn.sql` no SQL Editor do Supabase e publicar a versão atualizada do PaxFlow.
+- [ ] **2. Contas Bancárias (`Financeiro → Plano de Contas`):** cadastrar as contas reais (**Santander**, **XP** e **Getnet**), pois a importação e o lançamento manual exigem uma conta real selecionada.
+- [ ] **3. Permissões (`Configurações → Usuários`):** marcar a chave **"Pode movimentar Conciliação Bancária"** apenas para **Fernanda** e **Thiago** (por segurança, ela nasce desmarcada para todos).
+- [ ] **4. Formas de Recebimento (`Cadastros → Formas de Recebimento`):** revisar e desmarcar **"Entra no banco da agência?"** nas formas pagas direto na operadora (para o Medidor 1 refletir somente o que entra na conta da agência).
+- [ ] **5. Dica do Filtro de Período:** a tela abre filtrando **"Últimos 90 dias"** por padrão. Ao testar com extratos mais antigos (ex.: Junho, Julho e Agosto), alterar o filtro de período no topo da tabela para **"Ano Atual"** ou **"Todo o Histórico"**.
