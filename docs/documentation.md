@@ -2189,7 +2189,8 @@ Evolução do **PaxFlow FinRecon™** para relacionamento muitos-para-muitos (N:
 3. **Dois Medidores Apartados (`src/utils/conciliacaoVendasHelper.ts`)**:
    - **Medidor 1 (Cliente/Agência)**: compara recebimentos alocados (`recebimento_cliente` + taxas) contra `loc_pagamentos` com `entra_no_banco = true`.
    - **Medidor 2 (Comissão/Operadora)**: compara repasses alocados (`repasse_comissao` + retenções) contra `comissao + rav + markup` dos produtos ativos.
-4. **Visão na Viagem (`EditTravelModal.ts`)**: card somente-leitura exibindo os dois medidores e depósitos vinculados sem alterar `processo_conferido`.
+4. **Visão na Viagem (`EditTravelModal.ts`)**: card somente-leitura (restrito aos usuários com `acesso_financeiro`) exibindo os dois medidores e depósitos vinculados sem alterar `processo_conferido`, com atualização automática após edição de pagamentos/produtos.
+5. **Escalabilidade, Filtros & Fechamento Real**: filtro de período/competência com paginação em lotes na listagem de extratos, busca remota no banco para localizar viagens antigas durante a conciliação e cálculo automático do total conciliado, taxas e aviso de pendências ao fechar competências.
 
 ---
 

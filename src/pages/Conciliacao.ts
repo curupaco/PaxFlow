@@ -56,6 +56,7 @@ export class ConciliacaoPage {
   };
 
   private activeTab: 'pendentes' | 'aguardando_venda' | 'vendas_banco' | 'conciliados' | 'saidas' | 'fechamentos' = 'pendentes';
+  private filtroPeriodo: '90d' | 'mes_atual' | 'mes_anterior' | '180d' | 'ano_atual' | 'todos' = '90d';
   private filtroBusca: string = '';
   private filtroBanco: string = 'todos';
   private filtroOrigemTipo: string = 'todos';
@@ -102,13 +103,47 @@ export class ConciliacaoPage {
     }
   }
 
+  private obterIntervaloPeriodo(): { dataInicio?: string; dataFim?: string } {
+    const hoje = new Date();
+    const fmt = (d: Date) => {
+      const ano = d.getFullYear();
+      const mes = String(d.getMonth() + 1).padStart(2, '0');
+      const dia = String(d.getDate()).padStart(2, '0');
+      return `${ano}-${mes}-${dia}`;
+    };
+
+    if (this.filtroPeriodo === 'mes_atual') {
+      const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+      const fim = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
+      return { dataInicio: fmt(ini), dataFim: fmt(fim) };
+    }
+    if (this.filtroPeriodo === 'mes_anterior') {
+      const ini = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+      const fim = new Date(hoje.getFullYear(), hoje.getMonth(), 0);
+      return { dataInicio: fmt(ini), dataFim: fmt(fim) };
+    }
+    if (this.filtroPeriodo === '90d') {
+      const ini = new Date(hoje.getTime() - 90 * 24 * 60 * 60 * 1000);
+      return { dataInicio: fmt(ini) };
+    }
+    if (this.filtroPeriodo === '180d') {
+      const ini = new Date(hoje.getTime() - 180 * 24 * 60 * 60 * 1000);
+      return { dataInicio: fmt(ini) };
+    }
+    if (this.filtroPeriodo === 'ano_atual') {
+      return { dataInicio: `${hoje.getFullYear()}-01-01` };
+    }
+    return {};
+  }
+
   public async carregarDados(): Promise<void> {
     this.carregando = true;
     this.erroCarregamento = null;
     this.render();
 
     try {
-      const transacoes = await ConciliacaoService.listarTransacoesExtrato();
+      const intervalo = this.obterIntervaloPeriodo();
+      const transacoes = await ConciliacaoService.listarTransacoesExtrato(intervalo);
 
       let dataInicio: string | undefined;
       let dataFim: string | undefined;
@@ -211,6 +246,15 @@ export class ConciliacaoPage {
     return this.transacoes.filter(t => t.tipo === 'DEBITO' || t.tipo === 'DEBIT');
   }
 
+  private getTransacoesConciliadas(): ExtratoTransacao[] {
+    const aguardandoIds = new Set(this.getEntradasAguardandoVenda().map(t => t.id));
+    return this.transacoes.filter(t => {
+      if (t.status === 'conciliado') return true;
+      if (t.status === 'justificado' && !aguardandoIds.has(t.id)) return true;
+      return false;
+    });
+  }
+
   public render(): void {
     if (this.carregando) {
       this.container.innerHTML = `
@@ -222,17 +266,19 @@ export class ConciliacaoPage {
       return;
     }
 
-    const bancosDisponiveis = Array.from(
-      new Set([
-        ...this.contasBancarias.map(c => c.nome_banco),
-        ...this.transacoes.map(t => t.banco_origem || '')
-      ].filter(Boolean))
+    const nomesContasCadastradas = new Set(this.contasBancarias.map(c => c.nome_banco));
+    const nomesLegados = Array.from(
+      new Set(
+        this.transacoes
+          .filter(t => !t.conta_bancaria_id && t.banco_origem && !nomesContasCadastradas.has(t.banco_origem))
+          .map(t => t.banco_origem as string)
+      )
     );
 
     const entradasPendentesCount = this.getEntradasCreditoPendentes().length;
     const aguardandoVendaCount = this.getEntradasAguardandoVenda().length;
     const saidasPendentesCount = this.getSaidasDebito().filter(t => t.status === 'pendente').length;
-    const conciliadosCount = this.transacoes.filter(t => t.status === 'conciliado' || t.status === 'justificado').length;
+    const conciliadosCount = this.getTransacoesConciliadas().length;
 
     const showHeader = this.options?.showHeader !== false;
 
@@ -332,7 +378,7 @@ export class ConciliacaoPage {
               <span class="text-[11px] font-black uppercase tracking-wider text-slate-400">Saldo Livre no Banco</span>
               <span class="p-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 text-xs">⏳</span>
             </div>
-            <div class="text-xl font-black text-amber-600 dark:text-amber-400 mt-2">${this.fmtBRL(this.resumo.totalPendenteExtrato)}</div>
+            <div class="text-xl font-black text-amber-600 dark:text-amber-400 mt-2">${this.fmtBRL(this.resumo.totalPendenteEntradas ?? 0)}</div>
             <p class="text-[11px] text-slate-500 font-medium mt-1">${entradasPendentesCount} entrada(s) a alocar</p>
           </div>
 
@@ -372,9 +418,25 @@ export class ConciliacaoPage {
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+              <select id="select-filtro-periodo" class="h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <option value="mes_atual" ${this.filtroPeriodo === 'mes_atual' ? 'selected' : ''}>Mês Atual</option>
+                <option value="mes_anterior" ${this.filtroPeriodo === 'mes_anterior' ? 'selected' : ''}>Mês Anterior</option>
+                <option value="90d" ${this.filtroPeriodo === '90d' ? 'selected' : ''}>Últimos 90 dias</option>
+                <option value="180d" ${this.filtroPeriodo === '180d' ? 'selected' : ''}>Últimos 180 dias</option>
+                <option value="ano_atual" ${this.filtroPeriodo === 'ano_atual' ? 'selected' : ''}>Ano Atual</option>
+                <option value="todos" ${this.filtroPeriodo === 'todos' ? 'selected' : ''}>Todo o Histórico</option>
+              </select>
+
               <select id="select-filtro-banco" class="h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
                 <option value="todos">Todas as Contas</option>
-                ${bancosDisponiveis.map(b => `<option value="${escapeHtml(b)}" ${this.filtroBanco === b ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('')}
+                ${this.contasBancarias.map(c => {
+                  const val = `id:${c.id}`;
+                  return `<option value="${escapeHtml(val)}" ${this.filtroBanco === val ? 'selected' : ''}>${escapeHtml(c.nome_banco)}</option>`;
+                }).join('')}
+                ${nomesLegados.map(b => {
+                  const val = `nome:${b}`;
+                  return `<option value="${escapeHtml(val)}" ${this.filtroBanco === val ? 'selected' : ''}>${escapeHtml(b)} (Legado)</option>`;
+                }).join('')}
               </select>
 
               ${this.activeTab === 'vendas_banco' ? `
@@ -441,7 +503,20 @@ export class ConciliacaoPage {
   private filtrarTransacoes(lista: ExtratoTransacao[]): ExtratoTransacao[] {
     const termo = this.filtroBusca.toLowerCase().trim();
     return lista.filter(t => {
-      if (this.filtroBanco !== 'todos' && t.banco_origem !== this.filtroBanco) return false;
+      if (this.filtroBanco !== 'todos') {
+        if (this.filtroBanco.startsWith('id:')) {
+          const idConta = this.filtroBanco.slice(3);
+          const contaObj = this.contasBancarias.find(c => c.id === idConta);
+          const bateId = t.conta_bancaria_id === idConta;
+          const bateNomeSemId = !t.conta_bancaria_id && contaObj && t.banco_origem === contaObj.nome_banco;
+          if (!bateId && !bateNomeSemId) return false;
+        } else if (this.filtroBanco.startsWith('nome:')) {
+          const nome = this.filtroBanco.slice(5);
+          if (t.banco_origem !== nome) return false;
+        } else if (t.banco_origem !== this.filtroBanco) {
+          return false;
+        }
+      }
       if (this.filtroOrigemTipo !== 'todos' && t.origem_tipo !== this.filtroOrigemTipo) return false;
       if (!termo) return true;
       return (
@@ -497,6 +572,16 @@ export class ConciliacaoPage {
                       ${t.pagador_nome ? `<span class="text-[10px] text-slate-500 font-semibold">${escapeHtml(t.pagador_nome)}</span>` : ''}
                       ${t.alerta_repasse_getnet ? `<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-black">💳 Possível Repasse Getnet</span>` : ''}
                     </div>
+                    ${t.vinculos_vendas && t.vinculos_vendas.length > 0 ? `
+                      <div class="flex flex-wrap gap-1.5 mt-1.5">
+                        ${t.vinculos_vendas.map(v => `
+                          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/50 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                            ${escapeHtml(v.viagem?.codigo_ref || 'VIA')} • ${this.fmtBRL(v.valor_alocado)} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})
+                            ${this.podeMovimentar ? `<button type="button" class="btn-remover-vinculo-nn ml-1 text-rose-500 hover:text-rose-700 font-black cursor-pointer" data-vinculo-id="${v.id}" title="Estornar este vínculo">&times;</button>` : ''}
+                          </span>
+                        `).join('')}
+                      </div>
+                    ` : ''}
                   </td>
                   <td class="p-4 align-middle text-right font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">${this.fmtBRL(t.valor)}</td>
                   <td class="p-4 align-middle text-right font-black text-emerald-600 dark:text-emerald-400 text-sm whitespace-nowrap">
@@ -509,9 +594,11 @@ export class ConciliacaoPage {
                         <button class="btn-abrir-vincular-nn px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-[11px] font-black transition cursor-pointer" data-id="${t.id}">
                           🔗 Vincular Vendas
                         </button>
-                        <button class="btn-abrir-justificar px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 rounded-xl text-[11px] font-bold transition cursor-pointer" data-id="${t.id}" title="Classificar / Não-Venda">
-                          🏷️
-                        </button>
+                        ${alocado === 0 ? `
+                          <button class="btn-abrir-justificar px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 rounded-xl text-[11px] font-bold transition cursor-pointer" data-id="${t.id}" title="Classificar / Não-Venda">
+                            🏷️
+                          </button>
+                        ` : ''}
                         ${t.origem_lancamento === 'manual' && alocado === 0 ? `
                           <button class="btn-excluir-entrada-manual px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 rounded-xl text-[11px] font-bold transition cursor-pointer" data-id="${t.id}" title="Excluir lançamento manual">
                             🗑️
@@ -631,9 +718,7 @@ export class ConciliacaoPage {
     }
 
     if (this.activeTab === 'conciliados') {
-      const lista = this.filtrarTransacoes(
-        this.transacoes.filter(t => t.status === 'conciliado' || t.status === 'justificado' || t.status === 'parcial')
-      );
+      const lista = this.filtrarTransacoes(this.getTransacoesConciliadas());
       if (lista.length === 0) {
         return `<div class="p-12 text-center text-xs text-slate-400">Nenhum lançamento conciliado ou justificado encontrado.</div>`;
       }
@@ -814,6 +899,12 @@ export class ConciliacaoPage {
       atualizarTabela();
     });
 
+    const selectPeriodo = this.container.querySelector('#select-filtro-periodo') as HTMLSelectElement;
+    selectPeriodo?.addEventListener('change', () => {
+      this.filtroPeriodo = selectPeriodo.value as any;
+      void this.carregarDados();
+    });
+
     const selectBanco = this.container.querySelector('#select-filtro-banco') as HTMLSelectElement;
     selectBanco?.addEventListener('change', () => {
       this.filtroBanco = selectBanco.value;
@@ -874,7 +965,7 @@ export class ConciliacaoPage {
       showCustomAlert('Apenas usuários autorizados na Conciliação podem fechar ou reabrir competências.', 'warning');
       return;
     }
-    FecharMesModal.abrir(() => this.carregarDados());
+    FecharMesModal.abrir(() => this.carregarDados(), this.transacoes);
   }
 
   public exportarCSV(): void {

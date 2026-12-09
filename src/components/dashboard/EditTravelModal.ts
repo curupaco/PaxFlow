@@ -8,6 +8,7 @@ import { UpsellEngineService } from '../../services/upsellEngineService';
 import { showCustomConfirm } from '../../services/dialog';
 import { SendTemplateMessageModal } from './SendTemplateMessageModal';
 import { renderHelpIcon } from '../../utils/helpHelper';
+import { podeAcessarFinanceiro } from '../../utils/permissaoFinanceiro';
 import { parsePnrText } from '../../utils/pnrParser';
 import { StudioExtractionService } from '../../services/studioExtractionService';import { ClienteDetalhesModal } from '../common/ClienteDetalhesModal';
 import { RemarcacaoModal } from './RemarcacaoModal';
@@ -470,6 +471,7 @@ export class EditTravelModal {
 
     const viagemProcessoConferido = !!v.processo_conferido;
     const isAdmin = this.options.perfil?.role === 'admin';
+    const podeVerConciliacaoBancaria = podeAcessarFinanceiro(this.options.perfil);
 
     const risk = RiskScoreService.calculateTripRiskScore(v, v.cliente, v.produtos, this.globalSettings, this.options.user, this.options.perfil);
     const showRiskScore = isRiskScoreEnabled(this.options.user, this.options.perfil, this.globalSettings);
@@ -771,12 +773,14 @@ export class EditTravelModal {
               ${cronogramaHTML}
             </div>
 
-            <!-- Conciliação Bancária (Somente Leitura) -->
-            <div id="card-conciliacao-bancaria-viagem" class="mt-4 border-t border-slate-100 dark:border-slate-800/80 pt-4">
-              <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 text-xs text-slate-400">
-                🪙 Carregando resumo de Conciliação Bancária...
+            <!-- Conciliação Bancária (Somente Leitura - Restrito ao Financeiro) -->
+            ${podeVerConciliacaoBancaria ? `
+              <div id="card-conciliacao-bancaria-viagem" class="mt-4 border-t border-slate-100 dark:border-slate-800/80 pt-4">
+                <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 text-xs text-slate-400">
+                  🪙 Carregando resumo de Conciliação Bancária...
+                </div>
               </div>
-            </div>
+            ` : ''}
           </div>
 
           <!-- ABA 2: PRODUTOS & SERVIÇOS (Layout Dividido em 2 Colunas no Desktop) -->
@@ -1240,7 +1244,9 @@ export class EditTravelModal {
     });
 
     // Carrega e renderiza os múltiplos anexos já salvos para a viagem e cliente
-    void this.renderCardConciliacaoBancaria(v.id);
+    if (podeVerConciliacaoBancaria) {
+      void this.renderCardConciliacaoBancaria(v.id);
+    }
     this.atualizarListaDocumentosViagem(v.id, v.cliente_id);
 
     // Inicializar comentários da viagem
@@ -4076,6 +4082,9 @@ export class EditTravelModal {
             this.cachedLocPagamentos = [];
             fecharModal();
             await this.loadAndRenderProdutosViagem(this.tripId);
+            if (podeAcessarFinanceiro(this.options.perfil)) {
+              void this.renderCardConciliacaoBancaria(this.tripId);
+            }
           } catch (err: any) {
             console.error('Erro ao limpar pagamentos do LOC:', err);
             this.options.showToast('Erro ao remover pagamentos do LOC.', 'error', err);
@@ -4155,6 +4164,9 @@ export class EditTravelModal {
         this.cachedLocPagamentos = [];
         fecharModal();
         await this.loadAndRenderProdutosViagem(this.tripId);
+        if (podeAcessarFinanceiro(this.options.perfil)) {
+          void this.renderCardConciliacaoBancaria(this.tripId);
+        }
       } catch (err: any) {
         console.error('Erro ao salvar formas de pagamento do LOC:', err);
         this.options.showToast('Erro ao salvar formas de pagamento no banco de dados.', 'error', err);
@@ -4651,6 +4663,7 @@ export class EditTravelModal {
   }
 
   private async renderCardConciliacaoBancaria(viagemId: string): Promise<void> {
+    if (!podeAcessarFinanceiro(this.options.perfil)) return;
     const el = document.getElementById('card-conciliacao-bancaria-viagem');
     if (!el) return;
 

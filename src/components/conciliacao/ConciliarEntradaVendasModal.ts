@@ -143,8 +143,11 @@ export class ConciliarEntradaVendasModal {
           </div>
         ` : ''}
 
-        <div>
-          <input type="text" id="input-busca-vendas-nn" placeholder="Buscar venda por VIA-XXXX, cliente, destino ou localizador..." class="w-full h-[42px] px-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100" />
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="text" id="input-busca-vendas-nn" placeholder="Buscar venda por VIA-XXXX, cliente, destino ou localizador..." class="flex-1 min-w-[240px] h-[42px] px-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100" />
+          <button type="button" id="btn-buscar-vendas-remoto" class="h-[42px] px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200/70 dark:border-slate-700 transition cursor-pointer">
+            🔎 Buscar no Banco
+          </button>
         </div>
 
         <div class="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
@@ -397,7 +400,73 @@ export class ConciliarEntradaVendasModal {
     };
 
     const inputBusca = document.getElementById('input-busca-vendas-nn') as HTMLInputElement;
-    inputBusca?.addEventListener('input', () => renderTabelaVendas(inputBusca.value));
+    const btnBuscaRemota = document.getElementById('btn-buscar-vendas-remoto') as HTMLButtonElement | null;
+    let buscaTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const executarBuscaRemota = async (termo: string) => {
+      const q = termo.trim();
+      if (q.length < 2) return;
+      if (btnBuscaRemota) {
+        btnBuscaRemota.disabled = true;
+        btnBuscaRemota.textContent = 'Buscando...';
+      }
+      try {
+        const remotas = await ConciliacaoService.listarVendasParaConciliacao({ busca: q });
+        const existentes = new Set(this.vendasDisponiveis.map(v => v.viagemId));
+        let adicionou = false;
+        for (const r of remotas) {
+          if (!existentes.has(r.viagemId)) {
+            this.vendasDisponiveis.push(r);
+            existentes.add(r.viagemId);
+            adicionou = true;
+          }
+        }
+        if (adicionou) {
+          const novasSugestoes = calcularSugestoesEntradaParaVendas(
+            {
+              data_transacao: tx.data_transacao,
+              descricao: tx.descricao,
+              pagador_nome: tx.pagador_nome,
+              saldoDisponivel: saldoLivre,
+              origem_tipo: tx.origem_tipo
+            },
+            this.vendasDisponiveis
+          );
+          sugestoesMap.clear();
+          for (const s of novasSugestoes) sugestoesMap.set(s.viagemId, s);
+        }
+        renderTabelaVendas(inputBusca?.value || q);
+      } catch (err) {
+        console.warn('[ConciliarEntradaVendasModal] Falha na busca remota de vendas:', err);
+      } finally {
+        if (btnBuscaRemota) {
+          btnBuscaRemota.disabled = false;
+          btnBuscaRemota.textContent = '🔎 Buscar no Banco';
+        }
+      }
+    };
+
+    inputBusca?.addEventListener('input', () => {
+      const termo = inputBusca.value;
+      renderTabelaVendas(termo);
+      const q = termo.toLowerCase().trim();
+      if (q.length >= 3) {
+        const temLocal = this.vendasDisponiveis.some(v =>
+          v.codigoRef.toLowerCase().includes(q) ||
+          v.clienteNome.toLowerCase().includes(q) ||
+          v.destino.toLowerCase().includes(q) ||
+          v.localizadores.some(l => l.toLowerCase().includes(q))
+        );
+        if (!temLocal) {
+          if (buscaTimer) clearTimeout(buscaTimer);
+          buscaTimer = setTimeout(() => { void executarBuscaRemota(termo); }, 450);
+        }
+      }
+    });
+
+    btnBuscaRemota?.addEventListener('click', () => {
+      void executarBuscaRemota(inputBusca?.value || '');
+    });
 
     document.getElementById('btn-confirmar-conciliar-nn')?.addEventListener('click', async () => {
       try {
@@ -690,6 +759,13 @@ export class ConciliarEntradaVendasModal {
     });
 
     document.getElementById('btn-confirmar-venda-nn')?.addEventListener('click', async () => {
+      const btnConfirmar = document.getElementById('btn-confirmar-venda-nn') as HTMLButtonElement | null;
+      if (btnConfirmar?.disabled) return;
+      if (btnConfirmar) {
+        btnConfirmar.disabled = true;
+        btnConfirmar.textContent = 'Salvando...';
+      }
+
       try {
         const naturezaAlocacao = (document.getElementById('select-venda-natureza-nn') as HTMLSelectElement).value as NaturezaAlocacaoVenda;
         const prodSel = document.getElementById('select-venda-produto-nn') as HTMLSelectElement;
@@ -710,6 +786,10 @@ export class ConciliarEntradaVendasModal {
         await showCustomAlert('Entradas vinculadas à venda com sucesso!', 'Conciliação Concluída');
         if (this.onSucessoCallback) this.onSucessoCallback();
       } catch (err: any) {
+        if (btnConfirmar) {
+          btnConfirmar.disabled = false;
+          btnConfirmar.textContent = 'Concluir Conciliação';
+        }
         await showCustomAlert(`Erro ao conciliar venda:\n\n${err.message || err}`, 'Erro');
       }
     });

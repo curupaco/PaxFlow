@@ -7,9 +7,11 @@ import { escapeHtml } from '../../utils/textHelper';
 export class LancarEntradaManualModal {
   private static overlay: HTMLElement | null = null;
   private static contas: FinContaBancaria[] = [];
+  private static salvando: boolean = false;
   private static onSucessoCallback: ((entradaCriada?: ExtratoTransacao, abrirVinculo?: boolean) => void) | null = null;
 
   public static async abrir(onSucesso?: (entradaCriada?: ExtratoTransacao, abrirVinculo?: boolean) => void): Promise<void> {
+    this.salvando = false;
     this.onSucessoCallback = onSucesso || null;
     try {
       this.contas = await FinPlanoContasService.listarContasBancarias(true);
@@ -130,6 +132,8 @@ export class LancarEntradaManualModal {
   }
 
   private static async salvar(abrirVinculo: boolean): Promise<void> {
+    if (this.salvando) return;
+
     const dataTransacao = (document.getElementById('input-manual-data') as HTMLInputElement).value;
     const valor = Number((document.getElementById('input-manual-valor') as HTMLInputElement).value);
     const selectConta = document.getElementById('select-manual-conta') as HTMLSelectElement;
@@ -143,6 +147,18 @@ export class LancarEntradaManualModal {
     if (!dataTransacao || !(valor > 0) || !contaBancariaId || !pagadorNome) {
       await showCustomAlert('Preencha Data, Valor maior que R$ 0,00, Conta Bancária e Pagador/Origem.', 'Campos Obrigatórios');
       return;
+    }
+
+    const btnSalvar = document.getElementById('btn-salvar-entrada-manual') as HTMLButtonElement | null;
+    const btnSalvarVincular = document.getElementById('btn-salvar-vincular-manual') as HTMLButtonElement | null;
+    this.salvando = true;
+    if (btnSalvar) {
+      btnSalvar.disabled = true;
+      btnSalvar.textContent = 'Salvando...';
+    }
+    if (btnSalvarVincular) {
+      btnSalvarVincular.disabled = true;
+      btnSalvarVincular.textContent = 'Salvando...';
     }
 
     try {
@@ -162,11 +178,21 @@ export class LancarEntradaManualModal {
         this.onSucessoCallback(criada, abrirVinculo);
       }
     } catch (err: any) {
+      this.salvando = false;
+      if (btnSalvar) {
+        btnSalvar.disabled = false;
+        btnSalvar.textContent = '💾 Salvar Entrada';
+      }
+      if (btnSalvarVincular) {
+        btnSalvarVincular.disabled = false;
+        btnSalvarVincular.textContent = '🔗 Salvar e Vincular Vendas';
+      }
       await showCustomAlert(`Não foi possível lançar a entrada:\n\n${err.message || err}`, 'Erro ao Lançar');
     }
   }
 
   public static fechar(): void {
+    this.salvando = false;
     if (this.overlay) {
       this.overlay.classList.add('opacity-0');
       document.getElementById('modal-lancar-entrada-card')?.classList.add('scale-95');

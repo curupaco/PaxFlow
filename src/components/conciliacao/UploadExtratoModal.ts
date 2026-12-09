@@ -55,14 +55,10 @@ export class UploadExtratoModal {
               <select id="select-banco-origem" class="w-full h-[42px] px-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-100 font-bold text-xs">
                 ${this.contasBancarias.length > 0
                   ? this.contasBancarias.map(c => `<option value="${c.id}" data-nome="${escapeHtml(c.nome_banco)}">${escapeHtml(c.nome_banco)} (${escapeHtml(c.tipo)})</option>`).join('')
-                  : `
-                    <option value="" data-nome="Santander">Santander (sem conta vinculada)</option>
-                    <option value="" data-nome="XP Empresas">XP Empresas (sem conta vinculada)</option>
-                    <option value="" data-nome="Getnet">Getnet (sem conta vinculada)</option>
-                  `
+                  : `<option value="">Cadastre uma conta em Financeiro → Plano de Contas</option>`
                 }
               </select>
-              ${this.contasBancarias.length === 0 ? `<p class="text-[10px] text-amber-600 mt-1 font-semibold">Dica: cadastre suas contas reais em Financeiro &rarr; Plano de Contas.</p>` : ''}
+              ${this.contasBancarias.length === 0 ? `<p class="text-[10px] text-rose-600 mt-1 font-bold">Obrigatório: cadastre uma conta real em Financeiro &rarr; Plano de Contas antes de importar.</p>` : ''}
             </div>
 
             <div>
@@ -258,7 +254,7 @@ export class UploadExtratoModal {
       return `
         <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
           <td class="p-2.5 font-bold whitespace-nowrap">${dataFmt}</td>
-          <td class="p-2.5 font-medium truncate max-w-[200px]" title="${t.descricao}">${t.descricao}</td>
+          <td class="p-2.5 font-medium truncate max-w-[200px]" title="${escapeHtml(t.descricao)}">${escapeHtml(t.descricao)}</td>
           <td class="p-2.5 text-center">
             <span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${isCredito ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400' : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400'}">
               ${t.tipo}
@@ -284,7 +280,10 @@ export class UploadExtratoModal {
 
     try {
       const selectedOpt = bancoSelect?.selectedOptions?.[0];
-      const contaBancariaId = bancoSelect?.value || undefined;
+      const contaBancariaId = bancoSelect?.value || '';
+      if (!contaBancariaId) {
+        throw new Error('Selecione uma conta bancária real cadastrada em Financeiro → Plano de Contas antes de importar.');
+      }
       const bancoNome = selectedOpt?.getAttribute('data-nome') || selectedOpt?.textContent || 'Banco Principal';
       const nomeArquivo = this.arquivoSelecionado?.name || 'extrato_bancario.xlsx';
 

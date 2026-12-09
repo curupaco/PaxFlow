@@ -663,4 +663,358 @@ describe('Conciliação Bancária N:N (Entradas x Vendas) — Testes Subcutâneo
     expect(csv).toContain('2000,00');
     expect(csv).toContain('VIA-0101 (Cliente: R$ 3000,00)');
   });
+
+  it('19. deve bloquear justificarEntradaComCategoria quando a entrada já possui vínculo N:N', async () => {
+    // Setup
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-admin' },
+      perfil: { id: 'user-admin', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true }
+    });
+    const updateMock = vi.fn();
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({
+                data: { id: 'tx-parcial', data_transacao: '2026-08-15' },
+                error: null
+              })
+            })
+          }),
+          update: updateMock
+        };
+      }
+      if (table === 'competencias_financeiras_fechadas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+            })
+          })
+        };
+      }
+      if (table === 'extratos_conciliacoes_vendas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue({ data: [{ id: 'vinc-1' }], error: null })
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action & Assert
+    await expect(
+      ConciliacaoService.justificarEntradaComCategoria({
+        transacaoId: 'tx-parcial',
+        categoriaId: 'cat-1',
+        categoriaNome: 'Transferência Entre Contas',
+        observacao: 'Tentativa indevida'
+      })
+    ).rejects.toThrow('já possui vínculos com vendas');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('20. deve pré-validar todas as entradas em vincularVendaAEntradas de forma atômica antes de inserir', async () => {
+    // Setup: 1ª entrada válida, 2ª entrada em mês fechado -> nenhuma inserção deve ocorrer
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-admin' },
+      perfil: { id: 'user-admin', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true }
+    });
+    const insertMock = vi.fn().mockResolvedValue({ error: null });
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockImplementation((_col: string, id: string) => ({
+              single: vi.fn().mockResolvedValue({
+                data: id === 'tx-ok'
+                  ? { id: 'tx-ok', data_transacao: '2026-09-10', valor: 1000, status: 'pendente', tipo: 'CREDITO' }
+                  : { id: 'tx-fechada', data_transacao: '2026-08-10', valor: 1000, status: 'pendente', tipo: 'CREDITO' },
+                error: null
+              })
+            }))
+          })
+        };
+      }
+      if (table === 'competencias_financeiras_fechadas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockImplementation((_col: string, anoMes: string) => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: anoMes === '2026-08' ? { id: 'comp-1', ano_mes: '2026-08', status: 'fechado' } : null,
+                error: null
+              })
+            }))
+          })
+        };
+      }
+      if (table === 'extratos_conciliacoes_vendas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ data: [], error: null })
+          }),
+          insert: insertMock
+        };
+      }
+      return {};
+    });
+
+    // Action & Assert
+    await expect(
+      ConciliacaoService.vincularVendaAEntradas({
+        viagemId: 'viag-1',
+        naturezaAlocacao: 'recebimento_cliente',
+        alocacoes: [
+          { transacaoId: 'tx-ok', valorAlocado: 500 },
+          { transacaoId: 'tx-fechada', valorAlocado: 500 }
+        ]
+      })
+    ).rejects.toThrow('está fechada');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('21. deve bloquear vínculo de transação DEBITO ou justificada como não-venda em vincularEntradaAVendas e vincularVendaAEntradas', async () => {
+    // Setup
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-admin' },
+      perfil: { id: 'user-admin', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true }
+    });
+    let txMock: any = { id: 'tx-deb', data_transacao: '2026-09-10', valor: -500, status: 'pendente', tipo: 'DEBITO' };
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockImplementation(async () => ({ data: txMock, error: null }))
+            })
+          })
+        };
+      }
+      if (table === 'fin_categorias_entrada_conciliacao') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { aguardando_venda: false }, error: null })
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action & Assert 1: DEBITO bloqueado em ambos os fluxos
+    await expect(
+      ConciliacaoService.vincularEntradaAVendas({
+        transacaoId: 'tx-deb',
+        alocacoes: [{ viagemId: 'viag-1', naturezaAlocacao: 'recebimento_cliente', valorAlocado: 500 }]
+      })
+    ).rejects.toThrow('Apenas entradas (créditos)');
+
+    await expect(
+      ConciliacaoService.vincularVendaAEntradas({
+        viagemId: 'viag-1',
+        naturezaAlocacao: 'recebimento_cliente',
+        alocacoes: [{ transacaoId: 'tx-deb', valorAlocado: 500 }]
+      })
+    ).rejects.toThrow('Apenas entradas (créditos)');
+
+    // Action & Assert 2: justificado não-venda (aguardando_venda = false) bloqueado
+    txMock = {
+      id: 'tx-just',
+      data_transacao: '2026-09-10',
+      valor: 500,
+      status: 'justificado',
+      tipo: 'CREDITO',
+      categoria_entrada_id: 'cat-nao-venda',
+      categoria_nao_venda: 'Repasse / Transferência Getnet'
+    };
+
+    await expect(
+      ConciliacaoService.vincularEntradaAVendas({
+        transacaoId: 'tx-just',
+        alocacoes: [{ viagemId: 'viag-1', naturezaAlocacao: 'recebimento_cliente', valorAlocado: 500 }]
+      })
+    ).rejects.toThrow('classificada como não-venda');
+  });
+
+  it('22. deve bloquear conciliarComContaPagar em competência fechada', async () => {
+    // Setup
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-admin' },
+      perfil: { id: 'user-admin', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true }
+    });
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'tx-deb-1', data_transacao: '2026-08-20', valor: -800 },
+                error: null
+              })
+            })
+          })
+        };
+      }
+      if (table === 'competencias_financeiras_fechadas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: 'comp-1', ano_mes: '2026-08', status: 'fechado' },
+                error: null
+              })
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action
+    const res = await ConciliacaoService.conciliarComContaPagar({
+      transacaoExtratoId: 'tx-deb-1',
+      contaPagarId: 'cp-1'
+    });
+
+    // Assert
+    expect(res.sucesso).toBe(false);
+    expect(res.erro).toContain('está fechada');
+  });
+
+  it('23. deve exigir permissão e competência aberta nos métodos legados conciliarTransacao e justificarNaoVenda', async () => {
+    // Setup 1: usuário sem permissão
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-leitura' },
+      perfil: { id: 'user-leitura', role: 'financeiro', acesso_financeiro: true, acesso_conciliacao_movimentar: false }
+    });
+
+    // Action & Assert 1
+    await expect(
+      ConciliacaoService.conciliarTransacao({ transacaoId: 'tx-1', locPagamentoIds: ['loc-1'] })
+    ).rejects.toThrow('Permissão negada');
+    await expect(
+      ConciliacaoService.justificarNaoVenda('tx-1', 'Outros', 'Obs')
+    ).rejects.toThrow('Permissão negada');
+
+    // Setup 2: usuário autorizado, mas competência fechada
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-admin' },
+      perfil: { id: 'user-admin', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true }
+    });
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'tx-1', data_transacao: '2026-08-10' }, error: null })
+            })
+          })
+        };
+      }
+      if (table === 'competencias_financeiras_fechadas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { id: 'c1', ano_mes: '2026-08', status: 'fechado' }, error: null })
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action & Assert 2
+    await expect(
+      ConciliacaoService.conciliarTransacao({ transacaoId: 'tx-1', locPagamentoIds: ['loc-1'] })
+    ).rejects.toThrow('está fechada');
+    await expect(
+      ConciliacaoService.justificarNaoVenda('tx-1', 'Outros', 'Obs')
+    ).rejects.toThrow('está fechada');
+  });
+
+  it('24. deve isolar totalPendenteEntradas sem somar débitos pendentes em calcularResumo', () => {
+    // Setup
+    const transacoes: any[] = [
+      { id: 'c1', valor: 5000, tipo: 'CREDITO', status: 'pendente', total_alocado: 0 },
+      { id: 'c2', valor: 3000, tipo: 'CREDITO', status: 'parcial', total_alocado: 1000 },
+      { id: 'd1', valor: -2500, tipo: 'DEBITO', status: 'pendente', total_alocado: 0 }
+    ];
+
+    // Action
+    const resumo = ConciliacaoService.calcularResumo(transacoes, []);
+
+    // Assert
+    expect(resumo.totalPendenteEntradas).toBe(7000); // 5000 + (3000 - 1000), sem os 2500 de débito
+    expect(resumo.qtdPendenteEntradas).toBe(2);
+    expect(resumo.totalPendenteExtrato).toBe(9500);
+  });
+
+  it('25. deve calcular e persistir total_conciliado e total_diferenca reais ao fecharCompetencia', async () => {
+    // Setup
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-admin' },
+      perfil: { id: 'user-admin', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true }
+    });
+    const upsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        const res = {
+          data: [
+            { id: 't1', data_transacao: '2026-08-05', valor: 4000, tipo: 'CREDITO', status: 'conciliado' },
+            { id: 't2', data_transacao: '2026-08-12', valor: 3000, tipo: 'CREDITO', status: 'parcial' },
+            { id: 't3', data_transacao: '2026-08-18', valor: 1000, tipo: 'CREDITO', status: 'pendente' }
+          ],
+          error: null
+        };
+        const chain: any = {
+          order: vi.fn().mockReturnThis(),
+          gte: vi.fn().mockReturnThis(),
+          lte: vi.fn().mockResolvedValue(res)
+        };
+        return { select: vi.fn().mockReturnValue(chain) };
+      }
+      if (table === 'extratos_conciliacoes_vendas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockResolvedValue({
+              data: [
+                { extrato_transacao_id: 't1', valor_alocado: 4000, valor_taxa_retencao: 45 },
+                { extrato_transacao_id: 't2', valor_alocado: 1200, valor_taxa_retencao: 15 }
+              ],
+              error: null
+            })
+          })
+        };
+      }
+      if (table === 'competencias_financeiras_fechadas') {
+        return { upsert: upsertMock };
+      }
+      return {};
+    });
+
+    // Action
+    await ConciliacaoService.fecharCompetencia('2026-08', 'Fechamento completo');
+
+    // Assert
+    expect(upsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ano_mes: '2026-08',
+        status: 'fechado',
+        total_conciliado: 5200, // 4000 (conciliado) + 1200 (parcial alocado)
+        total_diferenca: 60,    // 45 + 15 de taxas/retenções
+        observacoes: 'Fechamento completo'
+      }),
+      { onConflict: 'ano_mes' }
+    );
+  });
 });

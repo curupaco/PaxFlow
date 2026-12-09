@@ -73,10 +73,12 @@ export interface ResumoConciliacao {
   totalExtrato: number;
   totalConciliado: number;
   totalPendenteExtrato: number;
+  totalPendenteEntradas?: number;
   totalRecebimentosSemBanco: number;
   qtdExtrato: number;
   qtdConciliado: number;
   qtdPendenteExtrato: number;
+  qtdPendenteEntradas?: number;
   qtdRecebimentosSemBanco: number;
   taxaConciliacao: number;
 }
@@ -288,22 +290,64 @@ export class ConciliacaoService {
   public static async listarTransacoesExtrato(filtros: {
     status?: string;
     banco?: string;
+    dataInicio?: string;
+    dataFim?: string;
+    contaBancariaId?: string;
   } = {}): Promise<ExtratoTransacao[]> {
     try {
-      let query = supabase
-        .from('extratos_bancarios_transacoes')
-        .select('*')
-        .order('data_transacao', { ascending: false });
+      const construirQuery = () => {
+        let query = supabase
+          .from('extratos_bancarios_transacoes')
+          .select('*')
+          .order('data_transacao', { ascending: false });
 
-      if (filtros.status && filtros.status !== 'todos') {
-        query = query.eq('status', filtros.status);
+        if (filtros.status && filtros.status !== 'todos') {
+          query = query.eq('status', filtros.status);
+        }
+
+        if (filtros.banco && filtros.banco !== 'todos') {
+          query = query.eq('banco_origem', filtros.banco);
+        }
+
+        if (filtros.contaBancariaId) {
+          query = query.eq('conta_bancaria_id', filtros.contaBancariaId);
+        }
+
+        if (filtros.dataInicio) {
+          query = query.gte('data_transacao', filtros.dataInicio);
+        }
+
+        if (filtros.dataFim) {
+          query = query.lte('data_transacao', filtros.dataFim);
+        }
+
+        return query;
+      };
+
+      const primeiraQuery = construirQuery() as any;
+      let data: any[] = [];
+      let error: any = null;
+
+      if (typeof primeiraQuery?.range === 'function') {
+        const pageSize = 1000;
+        const maxRows = 5000;
+        for (let offset = 0; offset < maxRows; offset += pageSize) {
+          const qPage = construirQuery() as any;
+          const res = await qPage.range(offset, offset + pageSize - 1);
+          if (res?.error) {
+            error = res.error;
+            break;
+          }
+          const lote = Array.isArray(res?.data) ? res.data : [];
+          data = data.concat(lote);
+          if (lote.length < pageSize) break;
+        }
+      } else {
+        const res = await primeiraQuery;
+        data = Array.isArray(res?.data) ? res.data : [];
+        error = res?.error || null;
       }
 
-      if (filtros.banco && filtros.banco !== 'todos') {
-        query = query.eq('banco_origem', filtros.banco);
-      }
-
-      const { data, error } = await query;
       if (error) {
         if (error.code === '42P01' || error.code === 'PGRST205' || error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('does not exist') || error.message?.includes('schema cache')) {
           console.warn('[Conciliação] Tabela ou coluna de transações não encontrada no Supabase. Retornando lista vazia.');
@@ -708,6 +752,14 @@ export class ConciliacaoService {
       return acc + Math.abs(t.valor);
     }, 0);
 
+    const entradasPendentes = transacoesPendentes.filter(t => t.tipo !== 'DEBITO' && t.tipo !== 'DEBIT');
+    const totalPendenteEntradas = entradasPendentes.reduce((acc, t) => {
+      if (t.status === 'parcial') {
+        return acc + Math.max(0, Math.abs(t.valor) - (Number(t.total_alocado) || 0));
+      }
+      return acc + Math.abs(t.valor);
+    }, 0);
+
     const locsSemBanco = pendentesLocs.filter(p => !p.conciliado);
     const totalRecebimentosSemBanco = locsSemBanco.reduce((acc, p) => acc + p.valor, 0);
 
@@ -717,10 +769,12 @@ export class ConciliacaoService {
       totalExtrato,
       totalConciliado,
       totalPendenteExtrato,
+      totalPendenteEntradas,
       totalRecebimentosSemBanco,
       qtdExtrato: transacoes.length,
       qtdConciliado: transacoesConciliadas.length,
       qtdPendenteExtrato: transacoesPendentes.length,
+      qtdPendenteEntradas: entradasPendentes.length,
       qtdRecebimentosSemBanco: locsSemBanco.length,
       taxaConciliacao
     };
@@ -734,7 +788,23 @@ export class ConciliacaoService {
     locPagamentoIds: string[];
     taxaDesconto?: number;
   }): Promise<void> {
-    const { user } = await getSessaoAtual();
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem conciliar lançamentos.');
+    }
+
+    const txBuilder = supabase.from('extratos_bancarios_transacoes') as any;
+    if (txBuilder && typeof txBuilder.select === 'function') {
+      const { data: txData, error: txErr } = await txBuilder
+        .select('id, data_transacao')
+        .eq('id', params.transacaoId)
+        .maybeSingle();
+      if (txErr) throw txErr;
+      if (txData?.data_transacao) {
+        await this.verificarCompetenciaAberta(txData.data_transacao);
+      }
+    }
+
     const nowIso = new Date().toISOString();
 
     // 1. Atualiza status da transação bancária
@@ -747,7 +817,7 @@ export class ConciliacaoService {
       })
       .eq('id', params.transacaoId);
 
-    if (errTransacao && errTransacao.code !== '42P01') {
+    if (errTransacao) {
       throw errTransacao;
     }
 
@@ -824,6 +894,10 @@ export class ConciliacaoService {
       if (tErr) throw tErr;
       if (!transacao) {
         return { sucesso: false, erro: 'Transação do extrato não localizada' };
+      }
+
+      if (transacao.data_transacao) {
+        await this.verificarCompetenciaAberta(transacao.data_transacao);
       }
 
       const { data: conta, error: cErr } = await supabase
@@ -995,7 +1069,35 @@ export class ConciliacaoService {
     categoria: string,
     observacao: string
   ): Promise<void> {
-    const { user } = await getSessaoAtual();
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem justificar entradas.');
+    }
+
+    const txBuilder = supabase.from('extratos_bancarios_transacoes') as any;
+    if (txBuilder && typeof txBuilder.select === 'function') {
+      const { data: txData, error: txErr } = await txBuilder
+        .select('id, data_transacao')
+        .eq('id', transacaoId)
+        .maybeSingle();
+      if (txErr) throw txErr;
+      if (txData?.data_transacao) {
+        await this.verificarCompetenciaAberta(txData.data_transacao);
+      }
+    }
+
+    const vincBuilder = supabase.from('extratos_conciliacoes_vendas') as any;
+    if (vincBuilder && typeof vincBuilder.select === 'function') {
+      const { data: vincs, error: vErr } = await vincBuilder
+        .select('id')
+        .eq('extrato_transacao_id', transacaoId)
+        .limit(1);
+      if (vErr) throw vErr;
+      if (Array.isArray(vincs) && vincs.length > 0) {
+        throw new Error('Esta entrada já possui vínculos com vendas. Estorne os vínculos existentes antes de justificá-la.');
+      }
+    }
+
     const nowIso = new Date().toISOString();
 
     const { error } = await supabase
@@ -1009,7 +1111,7 @@ export class ConciliacaoService {
       })
       .eq('id', transacaoId);
 
-    if (error && error.code !== '42P01') {
+    if (error) {
       throw error;
     }
   }
@@ -1020,6 +1122,78 @@ export class ConciliacaoService {
   public static async justificarEntrada(transacaoId: string, categoria: any, observacao?: string): Promise<any> {
     await this.justificarNaoVenda(transacaoId, categoria, observacao || '');
     return { sucesso: true };
+  }
+
+  /**
+   * Calcula totais conciliados e pendências de uma competência (YYYY-MM).
+   */
+  public static async calcularResumoCompetencia(anoMes: string): Promise<{
+    totalConciliado: number;
+    totalTaxas: number;
+    qtdEntradasPendentes: number;
+    qtdSaidasPendentes: number;
+  }> {
+    if (!/^\d{4}-\d{2}$/.test(anoMes)) {
+      return { totalConciliado: 0, totalTaxas: 0, qtdEntradasPendentes: 0, qtdSaidasPendentes: 0 };
+    }
+    const [anoStr, mesStr] = anoMes.split('-');
+    const ultimoDia = new Date(Number(anoStr), Number(mesStr), 0).getDate();
+    const dataInicio = `${anoMes}-01`;
+    const dataFim = `${anoMes}-${String(ultimoDia).padStart(2, '0')}`;
+
+    const transacoes = await this.listarTransacoesExtrato({ dataInicio, dataFim });
+    const parciaisIds = transacoes.filter(t => t.status === 'parcial').map(t => t.id);
+    const idsParaTaxas = transacoes
+      .filter(t => t.status === 'conciliado' || t.status === 'parcial')
+      .map(t => t.id);
+
+    const alocadoPorTx = new Map<string, number>();
+    let totalTaxas = 0;
+
+    if (idsParaTaxas.length > 0) {
+      const vincBuilder = supabase.from('extratos_conciliacoes_vendas') as any;
+      if (vincBuilder && typeof vincBuilder.select === 'function') {
+        for (const chunk of this.chunkArray(idsParaTaxas, 45)) {
+          const { data: vincs, error } = await vincBuilder
+            .select('extrato_transacao_id, valor_alocado, valor_taxa_retencao')
+            .in('extrato_transacao_id', chunk);
+          if (error) throw error;
+          for (const v of (vincs || [])) {
+            const txId = v.extrato_transacao_id;
+            alocadoPorTx.set(txId, (alocadoPorTx.get(txId) || 0) + (Number(v.valor_alocado) || 0));
+            totalTaxas += Number(v.valor_taxa_retencao) || 0;
+          }
+        }
+      }
+    }
+
+    let totalConciliado = 0;
+    let qtdEntradasPendentes = 0;
+    let qtdSaidasPendentes = 0;
+
+    for (const t of transacoes) {
+      const isDebito = t.tipo === 'DEBITO' || t.tipo === 'DEBIT';
+      if (t.status === 'conciliado' || t.status === 'justificado') {
+        totalConciliado += Math.abs(Number(t.valor) || 0);
+      } else if (t.status === 'parcial') {
+        totalConciliado += parciaisIds.includes(t.id) ? (alocadoPorTx.get(t.id) || 0) : (Number(t.total_alocado) || 0);
+      }
+
+      if (t.status === 'pendente' || t.status === 'parcial') {
+        if (isDebito) {
+          if (t.status === 'pendente') qtdSaidasPendentes += 1;
+        } else {
+          qtdEntradasPendentes += 1;
+        }
+      }
+    }
+
+    return {
+      totalConciliado: Number(totalConciliado.toFixed(2)),
+      totalTaxas: Number(totalTaxas.toFixed(2)),
+      qtdEntradasPendentes,
+      qtdSaidasPendentes
+    };
   }
 
   /**
@@ -1036,13 +1210,23 @@ export class ConciliacaoService {
       throw new Error('Permissão negada: apenas usuários autorizados podem fechar competências.');
     }
     const obs = typeof observacoesOuTotal === 'string' ? observacoesOuTotal : obsFinal;
-    const totalConciliado = typeof observacoesOuTotal === 'number' ? observacoesOuTotal : 0;
+
+    let totalConciliado = typeof observacoesOuTotal === 'number' ? observacoesOuTotal : 0;
+    let totalTaxasFinal = typeof totalTaxas === 'number' ? totalTaxas : 0;
+
+    if (typeof observacoesOuTotal !== 'number') {
+      const resumoComp = await this.calcularResumoCompetencia(anoMes);
+      totalConciliado = resumoComp.totalConciliado;
+      if (typeof totalTaxas !== 'number') {
+        totalTaxasFinal = resumoComp.totalTaxas;
+      }
+    }
 
     const payload = {
       ano_mes: anoMes,
       status: 'fechado',
       total_conciliado: totalConciliado,
-      total_diferenca: totalTaxas || 0,
+      total_diferenca: totalTaxasFinal,
       fechado_por: user?.id,
       reaberto_por: null,
       reaberto_em: null,
@@ -1054,7 +1238,7 @@ export class ConciliacaoService {
       .from('competencias_financeiras_fechadas')
       .upsert(payload, { onConflict: 'ano_mes' });
 
-    if (error && error.code !== '42P01') {
+    if (error) {
       throw error;
     }
   }
@@ -1376,6 +1560,7 @@ export class ConciliacaoService {
   public static async listarVendasParaConciliacao(options?: {
     dataInicio?: string;
     dataFim?: string;
+    busca?: string;
   }): Promise<ResumoConciliacaoVenda[]> {
     let query = supabase
       .from('viagens')
@@ -1401,6 +1586,29 @@ export class ConciliacaoService {
     }
     if (options?.dataFim) {
       query = query.lte('created_at', options.dataFim);
+    }
+
+    const buscaLimpa = (options?.busca || '').trim().replace(/[,()]/g, ' ');
+    if (buscaLimpa.length >= 2 && typeof (query as any).or === 'function') {
+      let clienteIds: string[] = [];
+      const cliBuilder = supabase.from('clientes') as any;
+      if (cliBuilder && typeof cliBuilder.select === 'function') {
+        const { data: cliData } = await cliBuilder
+          .select('id')
+          .ilike('nome', `%${buscaLimpa}%`)
+          .limit(50);
+        clienteIds = Array.isArray(cliData) ? cliData.map((c: any) => c.id).filter(Boolean) : [];
+      }
+
+      const filtrosOr = [
+        `codigo_ref.ilike.%${buscaLimpa}%`,
+        `destino.ilike.%${buscaLimpa}%`,
+        `codigo_localizador.ilike.%${buscaLimpa}%`
+      ];
+      if (clienteIds.length > 0) {
+        filtrosOr.push(`cliente_id.in.(${clienteIds.join(',')})`);
+      }
+      query = (query as any).or(filtrosOr.join(','));
     }
 
     const { data: viagensData, error: vErr } = await query;
@@ -1557,6 +1765,39 @@ export class ConciliacaoService {
   }
 
   /**
+   * Valida se uma transação do extrato pode receber vínculos com vendas:
+   * - Deve ser entrada (crédito), nunca débito;
+   * - Se estiver justificada, só pode ser vinculada se a categoria for "aguardando venda".
+   */
+  private static async validarTransacaoElegivelParaVenda(tx: any): Promise<void> {
+    const tipoUpper = String(tx?.tipo || '').toUpperCase();
+    if (tipoUpper === 'DEBITO' || tipoUpper === 'DEBIT') {
+      throw new Error('Apenas entradas (créditos) podem ser vinculadas a vendas.');
+    }
+
+    if (String(tx?.status || '').toLowerCase() === 'justificado') {
+      let ehAguardandoVenda = false;
+      if (tx?.categoria_entrada_id) {
+        const catBuilder = supabase.from('fin_categorias_entrada_conciliacao') as any;
+        if (catBuilder && typeof catBuilder.select === 'function') {
+          const { data: cat } = await catBuilder
+            .select('aguardando_venda')
+            .eq('id', tx.categoria_entrada_id)
+            .maybeSingle();
+          ehAguardandoVenda = Boolean(cat?.aguardando_venda);
+        }
+      }
+      if (!ehAguardandoVenda) {
+        const nomeCat = String(tx?.categoria_nao_venda || '').toLowerCase();
+        ehAguardandoVenda = nomeCat.includes('não liberada') || nomeCat.includes('nao liberada');
+      }
+      if (!ehAguardandoVenda) {
+        throw new Error('Esta entrada está classificada como não-venda. Desfaça a classificação antes de vinculá-la a uma viagem.');
+      }
+    }
+  }
+
+  /**
    * Fluxo 1 Entrada -> N Vendas (N:N).
    */
   public static async vincularEntradaAVendas(params: {
@@ -1578,12 +1819,13 @@ export class ConciliacaoService {
 
     const { data: tx, error: txErr } = await supabase
       .from('extratos_bancarios_transacoes')
-      .select('id, data_transacao, valor, status')
+      .select('id, data_transacao, valor, status, tipo, categoria_entrada_id, categoria_nao_venda')
       .eq('id', params.transacaoId)
       .single();
 
     if (txErr) throw txErr;
 
+    await this.validarTransacaoElegivelParaVenda(tx);
     await this.verificarCompetenciaAberta(tx.data_transacao);
 
     const { data: existentes, error: exErr } = await supabase
@@ -1622,7 +1864,7 @@ export class ConciliacaoService {
   }
 
   /**
-   * Fluxo inverso: 1 Venda -> N Entradas Bancárias (N:N).
+   * Fluxo inverso: 1 Venda -> N Entradas Bancárias (N:N) com pré-validação atômica.
    */
   public static async vincularVendaAEntradas(params: {
     viagemId: string;
@@ -1645,44 +1887,60 @@ export class ConciliacaoService {
       throw new Error('Selecione ao menos uma entrada bancária.');
     }
 
+    // Fase 1: Pré-validação completa de todas as entradas antes de qualquer escrita
+    const alocacoesPorTx = new Map<string, typeof params.alocacoes>();
     for (const item of params.alocacoes) {
+      const lista = alocacoesPorTx.get(item.transacaoId) || [];
+      lista.push(item);
+      alocacoesPorTx.set(item.transacaoId, lista);
+    }
+
+    const txValidadas = new Map<string, any>();
+    for (const [transacaoId, itens] of alocacoesPorTx.entries()) {
       const { data: tx, error: txErr } = await supabase
         .from('extratos_bancarios_transacoes')
-        .select('id, data_transacao, valor')
-        .eq('id', item.transacaoId)
+        .select('id, data_transacao, valor, status, tipo, categoria_entrada_id, categoria_nao_venda')
+        .eq('id', transacaoId)
         .single();
       if (txErr) throw txErr;
 
+      await this.validarTransacaoElegivelParaVenda(tx);
       await this.verificarCompetenciaAberta(tx.data_transacao);
 
       const { data: existentes, error: exErr } = await supabase
         .from('extratos_conciliacoes_vendas')
         .select('valor_alocado')
-        .eq('extrato_transacao_id', item.transacaoId);
+        .eq('extrato_transacao_id', transacaoId);
       if (exErr) throw exErr;
 
       const jaAlocado = (existentes || []).reduce((acc: number, e: any) => acc + (Number(e.valor_alocado) || 0), 0);
-      const validacao = validarAlocacoesEntrada(Number(tx.valor) || 0, jaAlocado, [item]);
+      const validacao = validarAlocacoesEntrada(Number(tx.valor) || 0, jaAlocado, itens);
       if (!validacao.valido) {
         throw new Error(validacao.erro || 'Saldo insuficiente na entrada selecionada.');
       }
+      txValidadas.set(transacaoId, tx);
+    }
 
-      const { error: insErr } = await supabase
-        .from('extratos_conciliacoes_vendas')
-        .insert({
-          extrato_transacao_id: item.transacaoId,
-          viagem_id: params.viagemId,
-          produto_viagem_id: params.produtoViagemId || null,
-          codigo_localizador: params.codigoLocalizador || null,
-          natureza_alocacao: params.naturezaAlocacao,
-          valor_alocado: Number(Number(item.valorAlocado).toFixed(2)),
-          valor_taxa_retencao: Number((Number(item.valorTaxaRetencao) || 0).toFixed(2)),
-          observacoes: item.observacoes?.trim() || null,
-          criado_por: user?.id || null
-        });
-      if (insErr) throw insErr;
+    // Fase 2: Inserção única em lote após 100% das entradas validadas
+    const insertPayload = params.alocacoes.map(item => ({
+      extrato_transacao_id: item.transacaoId,
+      viagem_id: params.viagemId,
+      produto_viagem_id: params.produtoViagemId || null,
+      codigo_localizador: params.codigoLocalizador || null,
+      natureza_alocacao: params.naturezaAlocacao,
+      valor_alocado: Number(Number(item.valorAlocado).toFixed(2)),
+      valor_taxa_retencao: Number((Number(item.valorTaxaRetencao) || 0).toFixed(2)),
+      observacoes: item.observacoes?.trim() || null,
+      criado_por: user?.id || null
+    }));
 
-      await this.atualizarStatusTransacaoPorVinculos(item.transacaoId, Number(tx.valor) || 0, user?.id);
+    const { error: insErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .insert(insertPayload);
+    if (insErr) throw insErr;
+
+    for (const [transacaoId, tx] of txValidadas.entries()) {
+      await this.atualizarStatusTransacaoPorVinculos(transacaoId, Number(tx.valor) || 0, user?.id);
     }
   }
 
@@ -1745,6 +2003,18 @@ export class ConciliacaoService {
 
     if (txErr) throw txErr;
     await this.verificarCompetenciaAberta(tx.data_transacao);
+
+    const vincBuilder = supabase.from('extratos_conciliacoes_vendas') as any;
+    if (vincBuilder && typeof vincBuilder.select === 'function') {
+      const { data: vincsExistentes, error: vErr } = await vincBuilder
+        .select('id')
+        .eq('extrato_transacao_id', params.transacaoId)
+        .limit(1);
+      if (vErr) throw vErr;
+      if (Array.isArray(vincsExistentes) && vincsExistentes.length > 0) {
+        throw new Error('Esta entrada já possui vínculos com vendas. Estorne os vínculos existentes antes de classificá-la como não-venda.');
+      }
+    }
 
     const { error } = await supabase
       .from('extratos_bancarios_transacoes')
