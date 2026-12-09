@@ -4659,6 +4659,7 @@ export class EditTravelModal {
 
     try {
       const { ConciliacaoService } = await import('../../services/conciliacaoService');
+      const { escapeHtml } = await import('../../utils/textHelper');
       const res = await ConciliacaoService.listarVinculosPorViagem(viagemId);
       const { vinculos, medidorCliente, medidorComissao } = res;
 
@@ -4696,7 +4697,7 @@ export class EditTravelModal {
                   <div class="min-w-0">
                     <span class="font-bold text-slate-700 dark:text-slate-200">${v.transacao?.data_transacao ? new Date(v.transacao.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}</span>
                     <span class="text-slate-400 mx-1">•</span>
-                    <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${v.transacao?.banco_origem || 'Banco'} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})</span>
+                    <span class="font-semibold text-slate-600 dark:text-slate-300 truncate">${escapeHtml(v.transacao?.banco_origem || 'Banco')} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})</span>
                   </div>
                   <div class="font-black text-emerald-600 dark:text-emerald-400 shrink-0">
                     ${fmt(v.valor_alocado)}${v.valor_taxa_retencao > 0 ? ` <span class="text-[10px] text-amber-600 font-bold">(+${fmt(v.valor_taxa_retencao)} taxa)</span>` : ''}
@@ -4707,8 +4708,14 @@ export class EditTravelModal {
           ` : `<p class="text-[11px] text-slate-400">Nenhuma entrada bancária vinculada a esta viagem até o momento.</p>`}
         </div>
       `;
-    } catch {
-      el.innerHTML = '';
+    } catch (err: any) {
+      const msg = String(err?.message || 'Erro ao consultar conciliação bancária desta viagem.')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      el.innerHTML = `
+        <div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/50 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+          ⚠️ Não foi possível carregar o resumo de Conciliação Bancária: ${msg}
+        </div>
+      `;
     }
   }
 }

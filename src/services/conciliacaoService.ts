@@ -100,6 +100,14 @@ export type ExtratoItem = ExtratoTransacao;
 export type RecebimentoSistema = LocPagamentoPendente;
 
 export class ConciliacaoService {
+  private static chunkArray<T>(lista: T[], tamanho: number = 45): T[][] {
+    const chunks: T[][] = [];
+    for (let i = 0; i < lista.length; i += tamanho) {
+      chunks.push(lista.slice(i, i + tamanho));
+    }
+    return chunks;
+  }
+
   /**
    * Importa um lote de transações bancárias no banco de dados e arquiva o arquivo no Supabase Storage
    */
@@ -111,7 +119,15 @@ export class ConciliacaoService {
     opcoes?: { contaBancariaId?: string; contaNome?: string }
   ): Promise<{ sucesso: boolean; loteId?: string; totalInserido: number; totalDuplicadasIgnoradas?: number; erro?: string }> {
     try {
-      const { user } = await getSessaoAtual();
+      const { user, perfil } = await getSessaoAtual();
+      if (!podeMovimentarConciliacao(perfil)) {
+        return {
+          sucesso: false,
+          totalInserido: 0,
+          erro: 'Permissão negada: apenas usuários autorizados podem importar extratos na Conciliação.'
+        };
+      }
+
       const contaBancariaId = opcoes?.contaBancariaId || undefined;
       const nomeBancoFinal = opcoes?.contaNome || bancoNome;
 
@@ -121,17 +137,24 @@ export class ConciliacaoService {
         await this.verificarCompetenciaAberta(comp);
       }
 
-      // Antiduplicidade determinística por conta bancária
+      // Antiduplicidade determinística por conta bancária com fatiamento (evita HTTP 414 em lotes grandes)
       const hashes = gerarHashesDeduplicacaoLote(contaBancariaId || nomeBancoFinal, transacoes);
-      let hashesExistentes = new Set<string>();
+      const hashesExistentes = new Set<string>();
       if (hashes.length > 0) {
         const txQueryBuilder = supabase.from('extratos_bancarios_transacoes') as any;
         if (txQueryBuilder && typeof txQueryBuilder.select === 'function') {
-          const { data: existentesData, error: dupErr } = await txQueryBuilder
-            .select('hash_deduplicacao')
-            .in('hash_deduplicacao', hashes);
-          if (!dupErr && Array.isArray(existentesData)) {
-            hashesExistentes = new Set(existentesData.map((r: any) => r.hash_deduplicacao).filter(Boolean));
+          for (const chunk of this.chunkArray(hashes, 40)) {
+            const { data: existentesData, error: dupErr } = await txQueryBuilder
+              .select('hash_deduplicacao')
+              .in('hash_deduplicacao', chunk);
+            if (dupErr) {
+              throw new Error(`Falha ao verificar duplicatas do extrato: ${dupErr.message || dupErr}`);
+            }
+            if (Array.isArray(existentesData)) {
+              for (const r of existentesData) {
+                if (r.hash_deduplicacao) hashesExistentes.add(r.hash_deduplicacao);
+              }
+            }
           }
         }
       }
@@ -786,7 +809,10 @@ export class ConciliacaoService {
     usuarioNome?: string;
   }): Promise<{ sucesso: boolean; erro?: string }> {
     try {
-      const { user } = await getSessaoAtual();
+      const { user, perfil } = await getSessaoAtual();
+      if (!podeMovimentarConciliacao(perfil)) {
+        return { sucesso: false, erro: 'Permissão negada: apenas usuários autorizados podem conciliar saídas.' };
+      }
       const userId = params.usuarioId || user?.id || 'sistema';
 
       const { data: transacao, error: tErr } = await supabase
@@ -856,6 +882,11 @@ export class ConciliacaoService {
    * Reverte conciliação
    */
   public static async reverterConciliacao(transacaoId: string): Promise<void> {
+    const { perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem desfazer conciliações.');
+    }
+
     // 0. Busca justificativa e data_transacao para detectar Conta a Pagar e checar competência aberta
     let contaPagarId: string | null = null;
     try {
@@ -1000,7 +1031,10 @@ export class ConciliacaoService {
     totalTaxas?: number,
     obsFinal?: string
   ): Promise<void> {
-    const { user } = await getSessaoAtual();
+    const { user, perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem fechar competências.');
+    }
     const obs = typeof observacoesOuTotal === 'string' ? observacoesOuTotal : obsFinal;
     const totalConciliado = typeof observacoesOuTotal === 'number' ? observacoesOuTotal : 0;
 
@@ -1241,25 +1275,45 @@ export class ConciliacaoService {
 
   /**
    * Lista vínculos N:N de extratos_conciliacoes_vendas com dados da viagem e da transação.
+   * Fatiamento automático por chunks de 45 IDs para evitar limite de URL (HTTP 414).
    */
   public static async listarVinculosVendas(filtros?: {
     transacaoIds?: string[];
     viagemId?: string;
   }): Promise<ConciliacaoVendaVinculo[]> {
-    let query = supabase
-      .from('extratos_conciliacoes_vendas')
-      .select(`
+    const selectCols = `
         *,
         viagem:viagens(id, codigo_ref, destino, data_ida, valor_total, cliente:cliente_id(nome)),
         transacao:extratos_bancarios_transacoes(id, data_transacao, descricao, pagador_nome, valor, banco_origem, conta_bancaria_id, origem_tipo)
-      `)
+      `;
+
+    if (filtros?.transacaoIds && filtros.transacaoIds.length > 0) {
+      const resultados: any[] = [];
+      for (const chunk of this.chunkArray(filtros.transacaoIds, 45)) {
+        let q = supabase
+          .from('extratos_conciliacoes_vendas')
+          .select(selectCols)
+          .in('extrato_transacao_id', chunk)
+          .order('created_at', { ascending: false });
+        if (filtros.viagemId) q = q.eq('viagem_id', filtros.viagemId);
+        const { data, error } = await q;
+        if (error) throw error;
+        if (Array.isArray(data)) resultados.push(...data);
+      }
+      return resultados.map((v: any) => ({
+        ...v,
+        valor_alocado: Number(v.valor_alocado) || 0,
+        valor_taxa_retencao: Number(v.valor_taxa_retencao) || 0
+      })) as ConciliacaoVendaVinculo[];
+    }
+
+    let query = supabase
+      .from('extratos_conciliacoes_vendas')
+      .select(selectCols)
       .order('created_at', { ascending: false });
 
     if (filtros?.viagemId) {
       query = query.eq('viagem_id', filtros.viagemId);
-    }
-    if (filtros?.transacaoIds && filtros.transacaoIds.length > 0) {
-      query = query.in('extrato_transacao_id', filtros.transacaoIds);
     }
 
     const { data, error } = await query;
@@ -1270,6 +1324,48 @@ export class ConciliacaoService {
       valor_alocado: Number(v.valor_alocado) || 0,
       valor_taxa_retencao: Number(v.valor_taxa_retencao) || 0
     })) as ConciliacaoVendaVinculo[];
+  }
+
+  /**
+   * Exclui uma entrada bancária lançada manualmente (somente se não possuir vínculos e em competência aberta).
+   */
+  public static async excluirEntradaManual(transacaoId: string): Promise<void> {
+    const { perfil } = await getSessaoAtual();
+    if (!podeMovimentarConciliacao(perfil)) {
+      throw new Error('Permissão negada: apenas usuários autorizados podem excluir lançamentos.');
+    }
+
+    const { data: tx, error: txErr } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .select('id, data_transacao, origem_lancamento')
+      .eq('id', transacaoId)
+      .single();
+
+    if (txErr) throw txErr;
+
+    if (tx.origem_lancamento !== 'manual') {
+      throw new Error('Apenas entradas lançadas manualmente podem ser excluídas.');
+    }
+
+    await this.verificarCompetenciaAberta(tx.data_transacao);
+
+    const { data: vincs, error: vErr } = await supabase
+      .from('extratos_conciliacoes_vendas')
+      .select('id')
+      .eq('extrato_transacao_id', transacaoId)
+      .limit(1);
+
+    if (vErr) throw vErr;
+    if (Array.isArray(vincs) && vincs.length > 0) {
+      throw new Error('Estorne os vínculos desta entrada antes de excluí-la.');
+    }
+
+    const { error: delErr } = await supabase
+      .from('extratos_bancarios_transacoes')
+      .delete()
+      .eq('id', transacaoId);
+
+    if (delErr) throw delErr;
   }
 
   /**
@@ -1313,23 +1409,29 @@ export class ConciliacaoService {
     const viagens = Array.isArray(viagensData) ? viagensData : [];
     const viagemIds = viagens.map((v: any) => v.id);
 
-    let vinculos: ConciliacaoVendaVinculo[] = [];
+    const vinculos: ConciliacaoVendaVinculo[] = [];
     if (viagemIds.length > 0) {
-      const { data: vincData, error: vincErr } = await supabase
-        .from('extratos_conciliacoes_vendas')
-        .select(`
-          *,
-          transacao:extratos_bancarios_transacoes(id, data_transacao, descricao, pagador_nome, valor, banco_origem, conta_bancaria_id, origem_tipo)
-        `)
-        .in('viagem_id', viagemIds)
-        .order('created_at', { ascending: false });
+      for (const chunk of this.chunkArray(viagemIds, 45)) {
+        const { data: vincData, error: vincErr } = await supabase
+          .from('extratos_conciliacoes_vendas')
+          .select(`
+            *,
+            transacao:extratos_bancarios_transacoes(id, data_transacao, descricao, pagador_nome, valor, banco_origem, conta_bancaria_id, origem_tipo)
+          `)
+          .in('viagem_id', chunk)
+          .order('created_at', { ascending: false });
 
-      if (vincErr) throw vincErr;
-      vinculos = (vincData || []).map((v: any) => ({
-        ...v,
-        valor_alocado: Number(v.valor_alocado) || 0,
-        valor_taxa_retencao: Number(v.valor_taxa_retencao) || 0
-      }));
+        if (vincErr) throw vincErr;
+        if (Array.isArray(vincData)) {
+          for (const v of vincData) {
+            vinculos.push({
+              ...v,
+              valor_alocado: Number(v.valor_alocado) || 0,
+              valor_taxa_retencao: Number(v.valor_taxa_retencao) || 0
+            });
+          }
+        }
+      }
     }
 
     const vinculosPorViagem = new Map<string, ConciliacaoVendaVinculo[]>();
@@ -1667,22 +1769,54 @@ export class ConciliacaoService {
   }
 
   /**
-   * Exporta dados em formato CSV para download
+   * Gera string CSV enriquecida com colunas N:N (Tipo de Origem, Pagador, Alocado, Saldo Livre, Vendas Vinculadas).
    */
-  public static exportarRelatorioCSV(transacoes: ExtratoTransacao[]): void {
+  public static exportarRelatorioConciliacaoCSV(transacoes: ExtratoTransacao[]): string {
+    const csvCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
     let csv = '\uFEFF'; // UTF-8 BOM
-    csv += 'Data Transação;Banco;Descrição;Documento / FitID;Valor (R$);Status;Categoria / Justificativa;Data Conciliação\n';
+    csv += 'Data Transação;Conta / Banco;Lançamento;Tipo de Origem;Pagador;Descrição;Documento / FitID;Valor (R$);Valor Alocado (R$);Saldo Livre (R$);Vendas Vinculadas;Status;Categoria / Justificativa;Data Conciliação\n';
 
     transacoes.forEach(t => {
       const dataFmt = t.data_transacao ? t.data_transacao.split('-').reverse().join('/') : '';
-      const valorFmt = t.valor.toFixed(2).replace('.', ',');
-      const statusFmt = t.status.toUpperCase();
+      const valorFmt = Number(t.valor || 0).toFixed(2).replace('.', ',');
+      const alocadoNum = Number(t.total_alocado) || 0;
+      const saldoLivreNum = t.saldo_disponivel ?? Math.max(0, Math.abs(Number(t.valor) || 0) - alocadoNum);
+      const alocadoFmt = alocadoNum.toFixed(2).replace('.', ',');
+      const saldoLivreFmt = saldoLivreNum.toFixed(2).replace('.', ',');
+      const vendasTxt = (t.vinculos_vendas || [])
+        .map(v => `${v.viagem?.codigo_ref || v.viagem_id} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'}: R$ ${Number(v.valor_alocado || 0).toFixed(2).replace('.', ',')})`)
+        .join(' | ');
+      const statusFmt = String(t.status || '').toUpperCase();
       const catFmt = t.categoria_nao_venda || t.observacao_justificativa || '';
       const concFmt = t.data_conciliacao ? t.data_conciliacao.split('T')[0].split('-').reverse().join('/') : '';
+      const lancFmt = t.origem_lancamento === 'manual' ? 'Manual' : 'Extrato';
 
-      csv += `"${dataFmt}";"${t.banco_origem || ''}";"${t.descricao.replace(/"/g, '""')}";"${t.documento || t.fitid || ''}";"${valorFmt}";"${statusFmt}";"${catFmt.replace(/"/g, '""')}";"${concFmt}"\n`;
+      csv += [
+        csvCell(dataFmt),
+        csvCell(t.banco_origem || ''),
+        csvCell(lancFmt),
+        csvCell(t.origem_tipo || ''),
+        csvCell(t.pagador_nome || ''),
+        csvCell(t.descricao || ''),
+        csvCell(t.documento || t.fitid || ''),
+        csvCell(valorFmt),
+        csvCell(alocadoFmt),
+        csvCell(saldoLivreFmt),
+        csvCell(vendasTxt),
+        csvCell(statusFmt),
+        csvCell(catFmt),
+        csvCell(concFmt)
+      ].join(';') + '\n';
     });
 
+    return csv;
+  }
+
+  /**
+   * Exporta dados em formato CSV para download
+   */
+  public static exportarRelatorioCSV(transacoes: ExtratoTransacao[]): void {
+    const csv = this.exportarRelatorioConciliacaoCSV(transacoes);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1691,19 +1825,5 @@ export class ConciliacaoService {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }
-
-  /**
-   * Alias de compatibilidade
-   */
-  public static exportarRelatorioConciliacaoCSV(transacoes: ExtratoTransacao[]): string {
-    let csv = '\uFEFF';
-    csv += 'Data Transação;Banco;Descrição;Documento / FitID;Valor (R$);Status;Categoria / Justificativa;Data Conciliação\n';
-    transacoes.forEach(t => {
-      const dataFmt = t.data_transacao ? t.data_transacao.split('-').reverse().join('/') : '';
-      const valorFmt = t.valor.toFixed(2).replace('.', ',');
-      csv += `"${dataFmt}";"${t.banco_origem || ''}";"${t.descricao}";"${t.documento || ''}";"${valorFmt}";"${t.status}";"${t.categoria_nao_venda || ''}";"${t.data_conciliacao || ''}"\n`;
-    });
-    return csv;
   }
 }

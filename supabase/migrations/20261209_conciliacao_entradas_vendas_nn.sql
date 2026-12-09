@@ -94,7 +94,12 @@ CREATE INDEX IF NOT EXISTS idx_conciliacoes_vendas_transacao
 CREATE INDEX IF NOT EXISTS idx_conciliacoes_vendas_viagem
   ON public.extratos_conciliacoes_vendas (viagem_id);
 
--- 7. Competências Fechadas: suporte a trava e reabertura auditável
+-- 7. Competências Fechadas: remove eventuais duplicatas antigas mantendo a mais recente e cria trava/reabertura
+DELETE FROM public.competencias_financeiras_fechadas a
+USING public.competencias_financeiras_fechadas b
+WHERE a.ano_mes = b.ano_mes
+  AND (a.created_at < b.created_at OR (a.created_at = b.created_at AND a.id::text < b.id::text));
+
 ALTER TABLE public.competencias_financeiras_fechadas
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'fechado'
     CHECK (status IN ('fechado', 'reaberto')),

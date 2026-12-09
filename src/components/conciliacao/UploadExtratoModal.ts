@@ -6,6 +6,7 @@ import { ConciliacaoService } from '../../services/conciliacaoService';
 import { FinPlanoContasService } from '../../services/finPlanoContasService';
 import { FinContaBancaria } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
+import { escapeHtml } from '../../utils/textHelper';
 
 export class UploadExtratoModal {
   private static overlay: HTMLElement | null = null;
@@ -53,7 +54,7 @@ export class UploadExtratoModal {
               <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">Conta Bancária / Carteira *</label>
               <select id="select-banco-origem" class="w-full h-[42px] px-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-100 font-bold text-xs">
                 ${this.contasBancarias.length > 0
-                  ? this.contasBancarias.map(c => `<option value="${c.id}" data-nome="${c.nome_banco}">${c.nome_banco} (${c.tipo})</option>`).join('')
+                  ? this.contasBancarias.map(c => `<option value="${c.id}" data-nome="${escapeHtml(c.nome_banco)}">${escapeHtml(c.nome_banco)} (${escapeHtml(c.tipo)})</option>`).join('')
                   : `
                     <option value="" data-nome="Santander">Santander (sem conta vinculada)</option>
                     <option value="" data-nome="XP Empresas">XP Empresas (sem conta vinculada)</option>

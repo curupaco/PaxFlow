@@ -272,21 +272,11 @@ export class FinanceiroPage {
       },
       conciliacao: {
         titulo: 'Conciliação Bancária',
-        subtitulo: 'FinRecon™ - Casamento inteligente de extratos bancários com recebimentos de vendas e despesas.',
+        subtitulo: 'FinRecon™ N:N — Casamento inteligente de extratos e entradas manuais com vendas e contas a pagar.',
         icone: '🪙',
         helpId: 'conciliacao-bancaria',
         breadcrumb: 'Conciliação Bancária',
-        botoesAcao: `
-          <button id="btn-exportar-conciliacao-topo" class="h-[42px] px-3.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs transition flex items-center gap-1.5 border border-slate-200/60 dark:border-slate-700 cursor-pointer">
-            📥 Exportar
-          </button>
-          <button id="btn-fechar-mes-topo" class="h-[42px] px-3.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs transition flex items-center gap-1.5 border border-slate-200/60 dark:border-slate-700 cursor-pointer">
-            🔒 Fechar Mês
-          </button>
-          <button id="btn-abrir-upload-topo" class="h-[42px] px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl font-black text-xs shadow-md shadow-emerald-500/20 transition transform active:scale-95 flex items-center gap-1.5 cursor-pointer">
-            📁 Importar Extrato (OFX/CSV)
-          </button>
-        `
+        botoesAcao: ''
       },
       plano: {
         titulo: 'Plano de Contas & Contas Bancárias',
@@ -1912,18 +1902,6 @@ export class FinanceiroPage {
         this.conciliacaoInstance = new ConciliacaoPage(concMount, { showHeader: false });
         await this.conciliacaoInstance.init(this.user, this.perfil);
       }
-
-      this.container.querySelector('#btn-abrir-upload-topo')?.addEventListener('click', () => {
-        this.conciliacaoInstance?.abrirUploadExtrato();
-      });
-
-      this.container.querySelector('#btn-fechar-mes-topo')?.addEventListener('click', () => {
-        this.conciliacaoInstance?.abrirFecharMes();
-      });
-
-      this.container.querySelector('#btn-exportar-conciliacao-topo')?.addEventListener('click', () => {
-        this.conciliacaoInstance?.exportarCSV();
-      });
 
       return;
     }

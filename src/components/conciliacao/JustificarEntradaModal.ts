@@ -1,6 +1,7 @@
 import { ExtratoTransacao, ConciliacaoService } from '../../services/conciliacaoService';
 import { FinCategoriaEntradaConciliacao } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
+import { escapeHtml } from '../../utils/textHelper';
 
 export class JustificarEntradaModal {
   private static overlay: HTMLElement | null = null;
@@ -44,8 +45,8 @@ export class JustificarEntradaModal {
         <div class="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <div class="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <h3 class="text-xs font-black text-slate-800 dark:text-slate-100 truncate">${transacao.descricao}</h3>
-              <p class="text-[11px] text-slate-500 font-medium">${new Date(transacao.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')} ${transacao.banco_origem ? `• ${transacao.banco_origem}` : ''}</p>
+              <h3 class="text-xs font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(transacao.descricao)}</h3>
+              <p class="text-[11px] text-slate-500 font-medium">${new Date(transacao.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')} ${transacao.banco_origem ? `• ${escapeHtml(transacao.banco_origem)}` : ''}</p>
             </div>
             <div class="text-right shrink-0">
               <span class="text-sm font-black text-emerald-600 dark:text-emerald-400">
@@ -66,7 +67,7 @@ export class JustificarEntradaModal {
               ${this.categorias.length > 0
                 ? this.categorias.map(cat => {
                     const selected = ehRepasseGetnet && cat.nome.toLowerCase().includes('getnet') ? 'selected' : '';
-                    return `<option value="${cat.id}" data-nome="${cat.nome}" ${selected}>${cat.aguardando_venda ? '🕒 ' : '🏷️ '}${cat.nome}</option>`;
+                    return `<option value="${cat.id}" data-nome="${escapeHtml(cat.nome)}" ${selected}>${cat.aguardando_venda ? '🕒 ' : '🏷️ '}${escapeHtml(cat.nome)}</option>`;
                   }).join('')
                 : `
                   <option value="" data-nome="Venda recebida ainda não liberada no PaxFlow">🕒 Venda recebida ainda não liberada no PaxFlow</option>

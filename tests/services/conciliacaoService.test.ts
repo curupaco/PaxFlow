@@ -14,7 +14,7 @@ vi.mock('../../src/services/supabase', () => ({
   },
   getSessaoAtual: vi.fn().mockResolvedValue({
     user: { id: 'user-admin-123' },
-    perfil: { id: 'user-admin-123', role: 'admin' },
+    perfil: { id: 'user-admin-123', role: 'admin', acesso_financeiro: true, acesso_conciliacao_movimentar: true },
   }),
 }));
 

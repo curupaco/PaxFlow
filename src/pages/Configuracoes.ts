@@ -960,9 +960,17 @@ export class ConfiguracoesPage {
           <div class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-800/40">
             <div>
               <label class="text-xs font-bold text-slate-700 dark:text-slate-200 block">💰 Acesso ao Módulo Financeiro</label>
-              <span class="text-[10px] text-slate-400 block">Permite visualizar e gerenciar o Contas a Pagar, Remessas e Fluxo de Caixa.</span>
+              <span class="text-[10px] text-slate-400 block">Permite visualizar o Contas a Pagar, Fluxo de Caixa e Conciliação.</span>
             </div>
             <input type="checkbox" id="input-nc-acesso-financeiro" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
+          </div>
+
+          <div class="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-800/40">
+            <div>
+              <label class="text-xs font-bold text-slate-700 dark:text-slate-200 block">🪙 Movimentação na Conciliação Bancária</label>
+              <span class="text-[10px] text-slate-400 block">Autoriza importar extratos, lançar entradas, vincular vendas e fechar/reabrir meses.</span>
+            </div>
+            <input type="checkbox" id="input-nc-acesso-conciliacao-movimentar" class="w-4 h-4 accent-emerald-600 rounded cursor-pointer" />
           </div>
 
           <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
@@ -1003,6 +1011,7 @@ export class ConfiguracoesPage {
       const participaEscala = (document.getElementById('input-nc-participa-escala') as HTMLInputElement)?.checked ?? true;
       const participaMetricas = (document.getElementById('input-nc-participa-metricas') as HTMLInputElement)?.checked ?? true;
       const acessoFinanceiro = (document.getElementById('input-nc-acesso-financeiro') as HTMLInputElement)?.checked || role === 'financeiro';
+      const acessoConciliacaoMov = (document.getElementById('input-nc-acesso-conciliacao-movimentar') as HTMLInputElement)?.checked === true;
 
       submitBtn.disabled = true;
       submitBtn.textContent = 'Cadastrando...';
@@ -1022,7 +1031,8 @@ export class ConfiguracoesPage {
             role: role,
             participa_escala: participaEscala,
             participa_metricas: participaMetricas,
-            acesso_financeiro: acessoFinanceiro
+            acesso_financeiro: acessoFinanceiro,
+            acesso_conciliacao_movimentar: acessoConciliacaoMov
           }).eq('id', userId);
 
           if (profileUpdateErr) throw profileUpdateErr;

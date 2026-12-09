@@ -474,4 +474,193 @@ describe('Conciliação Bancária N:N (Entradas x Vendas) — Testes Subcutâneo
     await ConciliacaoService.reabrirCompetencia('2026-08', 'Ajuste de comissão');
     await expect(ConciliacaoService.verificarCompetenciaAberta('2026-08-15')).resolves.toBeUndefined();
   });
+
+  it('15. deve fatiar consultas .in(...) em blocos de até 45 itens ao importar 120+ transações e listar vínculos', async () => {
+    // Setup
+    const chamadasInImport: number[] = [];
+    const chamadasInVinculos: number[] = [];
+    const lote120 = Array.from({ length: 120 }, (_, idx) => ({
+      id: `tx-${idx}`,
+      data: '2026-08-10',
+      descricao: `PIX RECEBIDO CLIENTE ${idx}`,
+      tipo: 'CREDITO' as const,
+      valor: 100 + idx
+    }));
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'competencias_financeiras_fechadas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+            })
+          })
+        };
+      }
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockImplementation((_col: string, arr: string[]) => {
+              chamadasInImport.push(arr.length);
+              return Promise.resolve({ data: [], error: null });
+            })
+          }),
+          insert: vi.fn().mockResolvedValue({ error: null })
+        };
+      }
+      if (table === 'extratos_bancarios_lotes') {
+        return {
+          insert: vi.fn().mockReturnValue({
+            select: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({ data: { id: 'lote-120' }, error: null })
+            })
+          })
+        };
+      }
+      if (table === 'extratos_conciliacoes_vendas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockImplementation((_col: string, arr: string[]) => {
+              chamadasInVinculos.push(arr.length);
+              return {
+                order: vi.fn().mockResolvedValue({ data: [], error: null })
+              };
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action
+    const res = await ConciliacaoService.importarLoteExtrato('santander.xlsx', 'Santander', lote120, undefined, {
+      contaBancariaId: 'conta-santander',
+      contaNome: 'Santander'
+    });
+    await ConciliacaoService.listarVinculosVendas({ transacaoIds: lote120.map(t => t.id) });
+
+    // Assert
+    expect(res.sucesso).toBe(true);
+    expect(res.totalInserido).toBe(120);
+    expect(chamadasInImport).toEqual([40, 40, 40]);
+    expect(chamadasInVinculos).toEqual([45, 45, 30]);
+  });
+
+  it('16. deve bloquear importar, fechar mês, reverter e excluir entrada manual para usuários sem permissão', async () => {
+    // Setup
+    (getSessaoAtual as any).mockResolvedValue({
+      user: { id: 'user-leitura' },
+      perfil: { id: 'user-leitura', nome: 'Somente Leitura', role: 'financeiro', acesso_financeiro: true, acesso_conciliacao_movimentar: false }
+    });
+
+    // Action & Assert
+    const resImport = await ConciliacaoService.importarLoteExtrato('a.csv', 'XP', []);
+    expect(resImport.sucesso).toBe(false);
+    expect(resImport.erro).toContain('Permissão negada');
+    await expect(ConciliacaoService.fecharCompetencia('2026-08', 'Teste')).rejects.toThrow('Permissão negada');
+    await expect(ConciliacaoService.reverterConciliacao('tx-1')).rejects.toThrow('Permissão negada');
+    await expect(ConciliacaoService.excluirEntradaManual('tx-1')).rejects.toThrow('Permissão negada');
+  });
+
+  it('17. deve permitir excluir entrada manual sem vínculos e bloquear exclusão de extrato importado ou com vínculos', async () => {
+    // Setup
+    const deleteEqMock = vi.fn().mockResolvedValue({ error: null });
+    let origemAtual: 'manual' | 'extrato_importado' = 'manual';
+    let temVinculo = false;
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'extratos_bancarios_transacoes') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockImplementation(async () => ({
+                data: { id: 'tx-m1', data_transacao: '2026-08-15', origem_lancamento: origemAtual },
+                error: null
+              }))
+            })
+          }),
+          delete: vi.fn().mockReturnValue({ eq: deleteEqMock })
+        };
+      }
+      if (table === 'competencias_financeiras_fechadas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+            })
+          })
+        };
+      }
+      if (table === 'extratos_conciliacoes_vendas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              limit: vi.fn().mockImplementation(async () => ({
+                data: temVinculo ? [{ id: 'v-1' }] : [],
+                error: null
+              }))
+            })
+          })
+        };
+      }
+      return {};
+    });
+
+    // Action & Assert 1: exclui manual sem vínculos
+    await ConciliacaoService.excluirEntradaManual('tx-m1');
+    expect(deleteEqMock).toHaveBeenCalledWith('id', 'tx-m1');
+
+    // Action & Assert 2: bloqueia manual com vínculo
+    temVinculo = true;
+    await expect(ConciliacaoService.excluirEntradaManual('tx-m1')).rejects.toThrow('Estorne os vínculos');
+
+    // Action & Assert 3: bloqueia extrato importado
+    temVinculo = false;
+    origemAtual = 'extrato_importado';
+    await expect(ConciliacaoService.excluirEntradaManual('tx-m1')).rejects.toThrow('Apenas entradas lançadas manualmente');
+  });
+
+  it('18. deve exportar CSV enriquecido com Origem, Pagador, Alocado, Saldo Livre e Vendas Vinculadas', () => {
+    // Setup
+    const lista: any[] = [
+      {
+        id: 'tx-csv-1',
+        data_transacao: '2026-08-15',
+        banco_origem: 'Santander',
+        origem_lancamento: 'manual',
+        origem_tipo: 'cliente_direto',
+        pagador_nome: 'Carlos Silva',
+        descricao: 'PIX entrada Orlando',
+        documento: 'E2E99',
+        valor: 5000,
+        total_alocado: 3000,
+        saldo_disponivel: 2000,
+        status: 'parcial',
+        vinculos_vendas: [
+          {
+            id: 'v1',
+            extrato_transacao_id: 'tx-csv-1',
+            viagem_id: 'viag-1',
+            natureza_alocacao: 'recebimento_cliente',
+            valor_alocado: 3000,
+            valor_taxa_retencao: 0,
+            viagem: { id: 'viag-1', codigo_ref: 'VIA-0101' }
+          }
+        ]
+      }
+    ];
+
+    // Action
+    const csv = ConciliacaoService.exportarRelatorioConciliacaoCSV(lista);
+
+    // Assert
+    expect(csv).toContain('Tipo de Origem;Pagador');
+    expect(csv).toContain('Valor Alocado (R$);Saldo Livre (R$);Vendas Vinculadas');
+    expect(csv).toContain('Manual');
+    expect(csv).toContain('cliente_direto');
+    expect(csv).toContain('Carlos Silva');
+    expect(csv).toContain('3000,00');
+    expect(csv).toContain('2000,00');
+    expect(csv).toContain('VIA-0101 (Cliente: R$ 3000,00)');
+  });
 });

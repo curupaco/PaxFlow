@@ -27,6 +27,7 @@ import { FecharMesModal } from '../components/conciliacao/FecharMesModal';
 import { showCustomAlert, showCustomConfirm, showCustomPrompt } from '../services/dialog';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { podeAcessarFinanceiro, podeMovimentarConciliacao } from '../utils/permissaoFinanceiro';
+import { escapeHtml } from '../utils/textHelper';
 
 export class ConciliacaoPage {
   private container: HTMLElement;
@@ -60,6 +61,7 @@ export class ConciliacaoPage {
   private filtroOrigemTipo: string = 'todos';
   private filtroStatusVenda: 'todos' | 'pendentes' | 'conciliadas' | 'excedentes' = 'todos';
   private carregando: boolean = false;
+  private erroCarregamento: string | null = null;
   private options?: { showHeader?: boolean };
 
   constructor(container: HTMLElement, options?: { showHeader?: boolean }) {
@@ -102,6 +104,7 @@ export class ConciliacaoPage {
 
   public async carregarDados(): Promise<void> {
     this.carregando = true;
+    this.erroCarregamento = null;
     this.render();
 
     try {
@@ -119,18 +122,38 @@ export class ConciliacaoPage {
 
       const txIds = transacoes.map(t => t.id);
 
-      const [pendentesLocs, fechamentos, contasPagar, contasBancarias, categoriasEntrada, vendasConciliacao, vinculosVendas] = await Promise.all([
+      const settled = await Promise.allSettled([
         ConciliacaoService.listarRecebimentosPendentes({ dataInicio, dataFim }),
         ConciliacaoService.listarFechamentos(),
         ConciliacaoService.listarContasPagarConciliacao({
           dataInicio: dataInicio ? dataInicio.split('T')[0] : undefined,
           dataFim: dataFim ? dataFim.split('T')[0] : undefined
         }),
-        FinPlanoContasService.listarContasBancarias(true).catch(() => []),
-        ConciliacaoService.listarCategoriasEntrada(false).catch(() => []),
-        ConciliacaoService.listarVendasParaConciliacao().catch(() => []),
-        txIds.length > 0 ? ConciliacaoService.listarVinculosVendas({ transacaoIds: txIds }).catch(() => []) : Promise.resolve([])
+        FinPlanoContasService.listarContasBancarias(true),
+        ConciliacaoService.listarCategoriasEntrada(false),
+        ConciliacaoService.listarVendasParaConciliacao(),
+        txIds.length > 0 ? ConciliacaoService.listarVinculosVendas({ transacaoIds: txIds }) : Promise.resolve([])
       ]);
+
+      const erros: string[] = [];
+      const pick = <T>(res: PromiseSettledResult<T>, fallback: T, label: string): T => {
+        if (res.status === 'fulfilled') return res.value;
+        const msg = (res.reason as any)?.message || String(res.reason || 'Erro desconhecido');
+        erros.push(`${label}: ${msg}`);
+        return fallback;
+      };
+
+      const pendentesLocs = pick(settled[0], [], 'Recebimentos');
+      const fechamentos = pick(settled[1], [], 'Fechamentos');
+      const contasPagar = pick(settled[2], [], 'Contas a Pagar');
+      const contasBancarias = pick(settled[3], [], 'Contas Bancárias');
+      const categoriasEntrada = pick(settled[4], [], 'Categorias de Entrada');
+      const vendasConciliacao = pick(settled[5], [], 'Vendas × Banco');
+      const vinculosVendas = pick(settled[6], [], 'Vínculos N:N');
+
+      if (erros.length > 0) {
+        this.erroCarregamento = erros.join(' | ');
+      }
 
       // Enriquecer cada transação com total_alocado, saldo_disponivel e lista de vínculos N:N
       const vinculosPorTx = new Map<string, ConciliacaoVendaVinculo[]>();
@@ -158,9 +181,9 @@ export class ConciliacaoPage {
       this.vinculosVendas = vinculosVendas;
       this.resumo = ConciliacaoService.calcularResumo(transacoes, pendentesLocs);
       this.sugestoes = ConciliacaoService.calcularSmartMatches(transacoes, pendentesLocs, contasPagar);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Erro ao buscar dados de conciliação:', e);
-      showCustomAlert('Aviso: Não foi possível carregar os dados completos do extrato.', 'warning');
+      this.erroCarregamento = e?.message || 'Não foi possível carregar os dados completos da conciliação.';
     } finally {
       this.carregando = false;
       this.render();
@@ -215,6 +238,12 @@ export class ConciliacaoPage {
 
     this.container.innerHTML = `
       <div class="space-y-6 pb-12 animate-fade-in">
+        ${this.erroCarregamento ? `
+          <div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <span>⚠️</span>
+            <span>Falha ao carregar parte dos dados (verifique se a migration SQL foi executada no Supabase): ${escapeHtml(this.erroCarregamento)}</span>
+          </div>
+        ` : ''}
         ${!this.podeMovimentar ? `
           <div class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-2">
             <span>🔒</span>
@@ -345,7 +374,7 @@ export class ConciliacaoPage {
             <div class="flex flex-wrap items-center gap-2">
               <select id="select-filtro-banco" class="h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
                 <option value="todos">Todas as Contas</option>
-                ${bancosDisponiveis.map(b => `<option value="${b}" ${this.filtroBanco === b ? 'selected' : ''}>${b}</option>`).join('')}
+                ${bancosDisponiveis.map(b => `<option value="${escapeHtml(b)}" ${this.filtroBanco === b ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('')}
               </select>
 
               ${this.activeTab === 'vendas_banco' ? `
@@ -367,7 +396,7 @@ export class ConciliacaoPage {
               `}
 
               <div class="relative">
-                <input type="text" id="input-busca-conciliacao" value="${this.filtroBusca}" placeholder="Filtrar por texto, VIA, cliente ou valor..." class="h-[42px] pl-8 pr-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100 w-52 sm:w-64" />
+                <input type="text" id="input-busca-conciliacao" value="${escapeHtml(this.filtroBusca)}" placeholder="Filtrar por texto, VIA, cliente ou valor..." class="h-[42px] pl-8 pr-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100 w-52 sm:w-64" />
                 <span class="absolute left-2.5 top-3.5 text-slate-400 text-xs">🔍</span>
               </div>
             </div>
@@ -457,15 +486,15 @@ export class ConciliacaoPage {
                 <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
                   <td class="p-4 align-middle">
                     <div class="font-bold text-slate-800 dark:text-slate-100">${new Date(t.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</div>
-                    <div class="text-[10px] text-slate-400 font-semibold">${t.banco_origem || 'Conta'} ${t.origem_lancamento === 'manual' ? '• ✍️ Manual' : ''}</div>
+                    <div class="text-[10px] text-slate-400 font-semibold">${escapeHtml(t.banco_origem || 'Conta')} ${t.origem_lancamento === 'manual' ? '• ✍️ Manual' : ''}</div>
                   </td>
                   <td class="p-4 align-middle">
-                    <div class="font-bold text-slate-800 dark:text-slate-100">${t.descricao}</div>
+                    <div class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(t.descricao)}</div>
                     <div class="flex flex-wrap items-center gap-1.5 mt-1">
                       <span class="px-1.5 py-0.5 rounded text-[10px] font-black ${t.status === 'parcial' ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'}">
                         ${t.status === 'parcial' ? 'Parcialmente Alocada' : 'Pendente'}
                       </span>
-                      ${t.pagador_nome ? `<span class="text-[10px] text-slate-500 font-semibold">${t.pagador_nome}</span>` : ''}
+                      ${t.pagador_nome ? `<span class="text-[10px] text-slate-500 font-semibold">${escapeHtml(t.pagador_nome)}</span>` : ''}
                       ${t.alerta_repasse_getnet ? `<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-black">💳 Possível Repasse Getnet</span>` : ''}
                     </div>
                   </td>
@@ -483,6 +512,11 @@ export class ConciliacaoPage {
                         <button class="btn-abrir-justificar px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 rounded-xl text-[11px] font-bold transition cursor-pointer" data-id="${t.id}" title="Classificar / Não-Venda">
                           🏷️
                         </button>
+                        ${t.origem_lancamento === 'manual' && alocado === 0 ? `
+                          <button class="btn-excluir-entrada-manual px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 rounded-xl text-[11px] font-bold transition cursor-pointer" data-id="${t.id}" title="Excluir lançamento manual">
+                            🗑️
+                          </button>
+                        ` : ''}
                       </div>
                     ` : `<span class="text-[10px] text-slate-400 italic">Somente leitura</span>`}
                   </td>
@@ -535,8 +569,8 @@ export class ConciliacaoPage {
             ${lista.map(v => `
               <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
                 <td class="p-4 align-middle">
-                  <div class="font-black text-slate-800 dark:text-slate-100">${v.codigoRef} • ${v.clienteNome}</div>
-                  <div class="text-[10px] text-slate-400">${v.destino}${v.dataIda ? ` • Ida: ${new Date(v.dataIda + 'T12:00:00').toLocaleDateString('pt-BR')}` : ''}</div>
+                  <div class="font-black text-slate-800 dark:text-slate-100">${escapeHtml(v.codigoRef)} • ${escapeHtml(v.clienteNome)}</div>
+                  <div class="text-[10px] text-slate-400">${escapeHtml(v.destino)}${v.dataIda ? ` • Ida: ${new Date(v.dataIda + 'T12:00:00').toLocaleDateString('pt-BR')}` : ''}</div>
                 </td>
                 <td class="p-4 align-middle">${this.renderMedidorBadge(v.medidorCliente)}</td>
                 <td class="p-4 align-middle">${this.renderMedidorBadge(v.medidorComissao)}</td>
@@ -575,11 +609,11 @@ export class ConciliacaoPage {
               <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                 <td class="p-4">
                   <div class="font-bold">${new Date(t.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</div>
-                  <div class="text-[10px] text-slate-400">${t.banco_origem || 'Conta'}</div>
+                  <div class="text-[10px] text-slate-400">${escapeHtml(t.banco_origem || 'Conta')}</div>
                 </td>
                 <td class="p-4">
-                  <div class="font-bold">${t.descricao}</div>
-                  ${t.observacao_justificativa ? `<div class="text-[11px] text-slate-500">${t.observacao_justificativa}</div>` : ''}
+                  <div class="font-bold">${escapeHtml(t.descricao)}</div>
+                  ${t.observacao_justificativa ? `<div class="text-[11px] text-slate-500">${escapeHtml(t.observacao_justificativa)}</div>` : ''}
                 </td>
                 <td class="p-4 text-right font-black text-emerald-600">${this.fmtBRL(t.valor)}</td>
                 <td class="p-4 text-center">
@@ -620,25 +654,25 @@ export class ConciliacaoPage {
               <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
                 <td class="p-4 align-middle">
                   <div class="font-bold text-slate-800 dark:text-slate-100">${new Date(t.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</div>
-                  <div class="text-[10px] text-slate-400 font-semibold">${t.banco_origem || 'Extrato'}</div>
+                  <div class="text-[10px] text-slate-400 font-semibold">${escapeHtml(t.banco_origem || 'Extrato')}</div>
                 </td>
                 <td class="p-4 align-middle">
-                  <div class="font-bold text-slate-800 dark:text-slate-100">${t.descricao}</div>
+                  <div class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(t.descricao)}</div>
                   ${t.vinculos_vendas && t.vinculos_vendas.length > 0 ? `
                     <div class="flex flex-wrap gap-1.5 mt-1.5">
                       ${t.vinculos_vendas.map(v => `
                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/50 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
-                          ${v.viagem?.codigo_ref || 'VIA'} • ${this.fmtBRL(v.valor_alocado)} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})
+                          ${escapeHtml(v.viagem?.codigo_ref || 'VIA')} • ${this.fmtBRL(v.valor_alocado)} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})
                           ${this.podeMovimentar ? `<button type="button" class="btn-remover-vinculo-nn ml-1 text-rose-500 hover:text-rose-700 font-black cursor-pointer" data-vinculo-id="${v.id}" title="Estornar apenas este vínculo">&times;</button>` : ''}
                         </span>
                       `).join('')}
                     </div>
-                  ` : t.observacao_justificativa ? `<div class="text-[10px] text-slate-400 truncate max-w-xs">${t.observacao_justificativa}</div>` : ''}
+                  ` : t.observacao_justificativa ? `<div class="text-[10px] text-slate-400 truncate max-w-xs">${escapeHtml(t.observacao_justificativa)}</div>` : ''}
                 </td>
                 <td class="p-4 align-middle">
                   ${t.status === 'conciliado' ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">✅ Conciliado</span>`
                     : t.status === 'parcial' ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">🌓 Parcial</span>`
-                    : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">🏷️ ${t.categoria_nao_venda || 'Justificado'}</span>`}
+                    : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">🏷️ ${escapeHtml(t.categoria_nao_venda || 'Justificado')}</span>`}
                 </td>
                 <td class="p-4 align-middle text-right font-black text-slate-800 dark:text-slate-100 text-sm">${this.fmtBRL(t.valor)}</td>
                 <td class="p-4 align-middle text-center">
@@ -674,8 +708,8 @@ export class ConciliacaoPage {
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             ${lista.map(t => `
               <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                <td class="p-4"><div class="font-bold">${new Date(t.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</div><div class="text-[10px] text-slate-400">${t.banco_origem || 'Conta'}</div></td>
-                <td class="p-4 font-bold">${t.descricao}</td>
+                <td class="p-4"><div class="font-bold">${new Date(t.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</div><div class="text-[10px] text-slate-400">${escapeHtml(t.banco_origem || 'Conta')}</div></td>
+                <td class="p-4 font-bold">${escapeHtml(t.descricao)}</td>
                 <td class="p-4"><span class="px-2 py-0.5 rounded-full text-[10px] font-black ${t.status === 'pendente' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">${t.status}</span></td>
                 <td class="p-4 text-right font-black text-rose-600">-${this.fmtBRL(Math.abs(t.valor))}</td>
                 <td class="p-4 text-center">
@@ -725,8 +759,8 @@ export class ConciliacaoPage {
                     ${f.reaberto_em ? `<div class="text-[10px] text-amber-600 font-semibold">Reaberto em ${new Date(f.reaberto_em).toLocaleString('pt-BR')}</div>` : ''}
                   </td>
                   <td class="p-4 align-middle text-xs text-slate-500">
-                    ${f.motivo_reabertura ? `<div>Motivo reabertura: ${f.motivo_reabertura}</div>` : ''}
-                    ${f.observacoes ? `<div>${f.observacoes}</div>` : '-'}
+                    ${f.motivo_reabertura ? `<div>Motivo reabertura: ${escapeHtml(f.motivo_reabertura)}</div>` : ''}
+                    ${f.observacoes ? `<div>${escapeHtml(f.observacoes)}</div>` : '-'}
                   </td>
                   <td class="p-4 align-middle">
                     <span class="px-2.5 py-1 rounded-full text-[10px] font-black inline-flex items-center gap-1 ${fechado ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'}">
@@ -885,6 +919,26 @@ export class ConciliacaoPage {
         const transacao = this.transacoes.find(t => t.id === id);
         if (transacao) {
           JustificarEntradaModal.abrir(transacao, () => this.carregarDados());
+        }
+      });
+    });
+
+    this.container.querySelectorAll('.btn-excluir-entrada-manual').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-id');
+        if (!id) return;
+        const ok = await showCustomConfirm(
+          'Deseja excluir este lançamento manual? Esta ação não poderá ser desfeita.',
+          'Excluir Entrada Manual',
+          { isDestructive: true, confirmText: 'Sim, Excluir' }
+        );
+        if (!ok) return;
+        try {
+          await ConciliacaoService.excluirEntradaManual(id);
+          showCustomAlert('Entrada manual excluída com sucesso.', 'success');
+          await this.carregarDados();
+        } catch (e: any) {
+          showCustomAlert(`Falha ao excluir entrada: ${e.message || e}`, 'error');
         }
       });
     });

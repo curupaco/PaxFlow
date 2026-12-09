@@ -1,7 +1,8 @@
 import { ConciliacaoService, ExtratoTransacao } from '../../services/conciliacaoService';
 import { NaturezaAlocacaoVenda, ResumoConciliacaoVenda } from '../../types';
 import { calcularSugestoesEntradaParaVendas } from '../../utils/conciliacaoVendasHelper';
-import { showCustomAlert } from '../../services/dialog';
+import { showCustomAlert, showCustomConfirm } from '../../services/dialog';
+import { escapeHtml } from '../../utils/textHelper';
 
 interface AlocacaoRascunhoVenda {
   venda: ResumoConciliacaoVenda;
@@ -85,8 +86,9 @@ export class ConciliarEntradaVendasModal {
     const tx = this.transacaoAlvo;
     if (!root || !tx) return;
 
-    const jaAlocado = Number(tx.total_alocado) || 0;
-    const saldoLivre = Math.max(0, Math.abs(tx.valor) - jaAlocado);
+    const vinculosAtuais = Array.isArray(tx.vinculos_vendas) ? tx.vinculos_vendas : [];
+    const jaAlocado = vinculosAtuais.reduce((acc, v) => acc + (Number(v.valor_alocado) || 0), 0);
+    const saldoLivre = Math.max(0, Number((Math.abs(tx.valor) - jaAlocado).toFixed(2)));
     const sugestoes = calcularSugestoesEntradaParaVendas(
       {
         data_transacao: tx.data_transacao,
@@ -111,9 +113,9 @@ export class ConciliarEntradaVendasModal {
       <div class="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
         <div class="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/60 grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
           <div class="md:col-span-2 min-w-0">
-            <span class="text-[10px] font-black uppercase text-slate-400">${tx.banco_origem || 'Conta Bancária'} • ${new Date(tx.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</span>
-            <h3 class="text-xs font-black text-slate-800 dark:text-slate-100 truncate">${tx.descricao}</h3>
-            ${tx.pagador_nome ? `<p class="text-[11px] text-slate-500 font-semibold">Pagador: ${tx.pagador_nome}</p>` : ''}
+            <span class="text-[10px] font-black uppercase text-slate-400">${escapeHtml(tx.banco_origem || 'Conta Bancária')} • ${new Date(tx.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</span>
+            <h3 class="text-xs font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(tx.descricao)}</h3>
+            ${tx.pagador_nome ? `<p class="text-[11px] text-slate-500 font-semibold">Pagador: ${escapeHtml(tx.pagador_nome)}</p>` : ''}
           </div>
           <div>
             <span class="text-[10px] font-black uppercase text-slate-400">Valor da Entrada</span>
@@ -126,6 +128,20 @@ export class ConciliarEntradaVendasModal {
             <span id="nn-restante-alocar" class="text-[10px] font-bold text-slate-500">Restante após rateio: ${this.fmtBRL(saldoLivre)}</span>
           </div>
         </div>
+
+        ${vinculosAtuais.length > 0 ? `
+          <div class="p-3.5 rounded-2xl border border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2">
+            <span class="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 block">Vínculos já registrados nesta entrada</span>
+            <div class="flex flex-wrap gap-2">
+              ${vinculosAtuais.map(v => `
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  <span>${escapeHtml(v.viagem?.codigo_ref || 'VIA')} • ${this.fmtBRL(v.valor_alocado)} (${v.natureza_alocacao === 'repasse_comissao' ? 'Comissão' : 'Cliente'})</span>
+                  <button type="button" class="btn-estornar-existente-modal text-rose-500 hover:text-rose-700 font-black cursor-pointer" data-vinculo-id="${v.id}" title="Estornar vínculo">✕</button>
+                </span>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         <div>
           <input type="text" id="input-busca-vendas-nn" placeholder="Buscar venda por VIA-XXXX, cliente, destino ou localizador..." class="w-full h-[42px] px-3.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100" />
@@ -162,6 +178,29 @@ export class ConciliarEntradaVendasModal {
     document.getElementById('btn-fechar-conciliar-nn')?.addEventListener('click', () => this.fechar());
     document.getElementById('btn-cancelar-conciliar-nn')?.addEventListener('click', () => this.fechar());
 
+    root.querySelectorAll('.btn-estornar-existente-modal').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const vinculoId = btn.getAttribute('data-vinculo-id');
+        if (!vinculoId) return;
+        const ok = await showCustomConfirm(
+          'Deseja estornar este vínculo? O valor voltará para o saldo livre desta entrada.',
+          'Estornar Vínculo',
+          { isDestructive: true, confirmText: 'Sim, Estornar' }
+        );
+        if (!ok) return;
+        try {
+          await ConciliacaoService.removerVinculoVenda(vinculoId);
+          tx.vinculos_vendas = vinculosAtuais.filter(v => v.id !== vinculoId);
+          tx.total_alocado = tx.vinculos_vendas.reduce((a, b) => a + (Number(b.valor_alocado) || 0), 0);
+          tx.saldo_disponivel = Math.max(0, Math.abs(tx.valor) - tx.total_alocado);
+          this.renderPorEntrada();
+          if (this.onSucessoCallback) this.onSucessoCallback();
+        } catch (err: any) {
+          await showCustomAlert(`Erro ao estornar: ${err.message || err}`, 'Erro');
+        }
+      });
+    });
+
     const renderTabelaVendas = (termo: string = '') => {
       const tbody = document.getElementById('tbody-vendas-nn');
       if (!tbody) return;
@@ -185,8 +224,8 @@ export class ConciliarEntradaVendasModal {
           <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer" data-viagem-id="${v.viagemId}">
             <td class="p-3 text-center"><input type="checkbox" class="chk-venda-nn w-4 h-4 accent-emerald-600" ${checked ? 'checked' : ''} /></td>
             <td class="p-3">
-              <div class="font-black text-slate-800 dark:text-slate-100">${v.codigoRef} • ${v.clienteNome}</div>
-              <div class="text-[10px] text-slate-400">${v.destino}${v.localizadores.length ? ` • LOCs: ${v.localizadores.join(', ')}` : ''}</div>
+              <div class="font-black text-slate-800 dark:text-slate-100">${escapeHtml(v.codigoRef)} • ${escapeHtml(v.clienteNome)}</div>
+              <div class="text-[10px] text-slate-400">${escapeHtml(v.destino)}${v.localizadores.length ? ` • LOCs: ${escapeHtml(v.localizadores.join(', '))}` : ''}</div>
             </td>
             <td class="p-3 text-[11px]">
               <span class="font-bold">${this.fmtBRL(v.medidorCliente.valorLiquidado)}</span> / ${this.fmtBRL(v.medidorCliente.valorEsperado)}
@@ -197,7 +236,7 @@ export class ConciliarEntradaVendasModal {
               <div class="text-[10px] text-slate-400">Falta: ${this.fmtBRL(v.medidorComissao.saldoPendente)}</div>
             </td>
             <td class="p-3 text-right">
-              ${sug ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">${sug.score}% • ${sug.motivo}</span>` : '<span class="text-[10px] text-slate-400">-</span>'}
+              ${sug ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">${sug.score}% • ${escapeHtml(sug.motivo)}</span>` : '<span class="text-[10px] text-slate-400">-</span>'}
             </td>
           </tr>
         `;
@@ -267,7 +306,7 @@ export class ConciliarEntradaVendasModal {
       container.innerHTML = itens.map(item => `
         <div class="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5" data-rateio-viagem="${item.venda.viagemId}">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-black text-slate-800 dark:text-slate-100">${item.venda.codigoRef} • ${item.venda.clienteNome}</span>
+            <span class="text-xs font-black text-slate-800 dark:text-slate-100">${escapeHtml(item.venda.codigoRef)} • ${escapeHtml(item.venda.clienteNome)}</span>
             <button type="button" class="btn-usar-restante-nn text-[10px] font-black text-emerald-600 hover:underline cursor-pointer" data-viagem-id="${item.venda.viagemId}">Usar saldo restante</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
@@ -289,8 +328,8 @@ export class ConciliarEntradaVendasModal {
             <div>
               <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Produto / LOC (Opcional)</label>
               <select class="inp-prod-nn w-full h-[38px] px-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-[11px] font-semibold" data-viagem-id="${item.venda.viagemId}">
-                <option value="">Viagem Inteira</option>
-                ${item.venda.produtos.map(p => `<option value="${p.id}" ${item.produtoViagemId === p.id ? 'selected' : ''}>${p.tipo} • ${p.fornecedor}${p.codigo_reserva ? ` (${p.codigo_reserva})` : ''}</option>`).join('')}
+                <option value="" data-loc="">Viagem Inteira</option>
+                ${item.venda.produtos.map(p => `<option value="${p.id}" data-loc="${escapeHtml(p.codigo_reserva || '')}" ${item.produtoViagemId === p.id ? 'selected' : ''}>${escapeHtml(p.tipo)} • ${escapeHtml(p.fornecedor)}${p.codigo_reserva ? ` (${escapeHtml(p.codigo_reserva)})` : ''}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -336,8 +375,13 @@ export class ConciliarEntradaVendasModal {
       container.querySelectorAll('.inp-prod-nn').forEach(el => {
         el.addEventListener('change', () => {
           const id = el.getAttribute('data-viagem-id')!;
+          const sel = el as HTMLSelectElement;
           const r = this.alocacoesVendas.get(id);
-          if (r) r.produtoViagemId = (el as HTMLSelectElement).value;
+          if (r) {
+            r.produtoViagemId = sel.value;
+            const locOpt = sel.selectedOptions?.[0]?.getAttribute('data-loc') || '';
+            r.codigoLocalizador = locOpt || r.venda.localizadores[0] || '';
+          }
         });
       });
       container.querySelectorAll('.btn-usar-restante-nn').forEach(el => {
@@ -399,8 +443,8 @@ export class ConciliarEntradaVendasModal {
     root.innerHTML = `
       <div class="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
         <div>
-          <h2 class="text-base font-black text-slate-800 dark:text-slate-100">✈️ Vincular Entradas Bancárias → ${v.codigoRef}</h2>
-          <p class="text-xs text-slate-400 font-medium">${v.clienteNome} • ${v.destino}</p>
+          <h2 class="text-base font-black text-slate-800 dark:text-slate-100">✈️ Vincular Entradas Bancárias → ${escapeHtml(v.codigoRef)}</h2>
+          <p class="text-xs text-slate-400 font-medium">${escapeHtml(v.clienteNome)} • ${escapeHtml(v.destino)}</p>
         </div>
         <button id="btn-fechar-conciliar-nn" type="button" class="text-slate-400 hover:text-slate-600 text-lg font-bold p-1 cursor-pointer">✕</button>
       </div>
@@ -430,8 +474,8 @@ export class ConciliarEntradaVendasModal {
           <div>
             <label class="block text-[10px] font-black uppercase text-slate-400 mb-1">Produto / Localizador (Opcional)</label>
             <select id="select-venda-produto-nn" class="w-full h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-semibold">
-              <option value="">Viagem Inteira</option>
-              ${v.produtos.map(p => `<option value="${p.id}">${p.tipo} • ${p.fornecedor}</option>`).join('')}
+              <option value="" data-loc="">Viagem Inteira</option>
+              ${v.produtos.map(p => `<option value="${p.id}" data-loc="${escapeHtml(p.codigo_reserva || '')}">${escapeHtml(p.tipo)} • ${escapeHtml(p.fornecedor)}</option>`).join('')}
             </select>
           </div>
           <div>
@@ -441,7 +485,7 @@ export class ConciliarEntradaVendasModal {
         </div>
 
         <div class="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div class="max-h-72 overflow-y-auto custom-scrollbar">
+          <div class="max-h-64 overflow-y-auto custom-scrollbar">
             <table class="w-full text-left text-xs border-collapse">
               <thead class="bg-slate-50 dark:bg-slate-950 sticky top-0 text-[9px] uppercase font-black tracking-widest text-slate-400 border-b border-slate-100 dark:border-slate-800">
                 <tr>
@@ -457,6 +501,11 @@ export class ConciliarEntradaVendasModal {
             </table>
           </div>
         </div>
+
+        <div id="resumo-venda-entradas-nn" class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span>Selecionado: <strong id="rv-total-alocado">R$ 0,00</strong> + Taxas: <strong id="rv-total-taxas">R$ 0,00</strong></span>
+          <span id="rv-status-msg" class="font-bold text-slate-500">Selecione uma ou mais entradas acima</span>
+        </div>
       </div>
 
       <div class="p-4 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
@@ -470,9 +519,59 @@ export class ConciliarEntradaVendasModal {
     document.getElementById('btn-fechar-conciliar-nn')?.addEventListener('click', () => this.fechar());
     document.getElementById('btn-cancelar-conciliar-nn')?.addEventListener('click', () => this.fechar());
 
+    const getSaldoMedidorSelecionado = () => {
+      const nat = (document.getElementById('select-venda-natureza-nn') as HTMLSelectElement)?.value as NaturezaAlocacaoVenda;
+      return nat === 'repasse_comissao' ? v.medidorComissao.saldoPendente : v.medidorCliente.saldoPendente;
+    };
+
+    const atualizarResumoEBotao = () => {
+      const btnConfirmar = document.getElementById('btn-confirmar-venda-nn') as HTMLButtonElement;
+      const elTot = document.getElementById('rv-total-alocado');
+      const elTax = document.getElementById('rv-total-taxas');
+      const elMsg = document.getElementById('rv-status-msg');
+      const vals = Array.from(this.alocacoesEntradas.values());
+
+      let totalAloc = 0;
+      let totalTaxa = 0;
+      let erroEstouro = false;
+
+      for (const item of vals) {
+        const saldoLivre = item.entrada.saldo_disponivel ?? Math.max(0, Math.abs(item.entrada.valor) - (Number(item.entrada.total_alocado) || 0));
+        if (!(item.valorAlocado > 0) || item.valorTaxaRetencao < 0 || item.valorAlocado > saldoLivre + 0.01) {
+          erroEstouro = true;
+        }
+        totalAloc += Number(item.valorAlocado) || 0;
+        totalTaxa += Number(item.valorTaxaRetencao) || 0;
+      }
+
+      if (elTot) elTot.textContent = this.fmtBRL(totalAloc);
+      if (elTax) elTax.textContent = this.fmtBRL(totalTaxa);
+
+      const saldoAlvo = getSaldoMedidorSelecionado();
+      const restanteVenda = Number((saldoAlvo - (totalAloc + totalTaxa)).toFixed(2));
+
+      if (elMsg) {
+        if (vals.length === 0) {
+          elMsg.textContent = 'Selecione uma ou mais entradas acima';
+          elMsg.className = 'font-bold text-slate-500';
+        } else if (erroEstouro) {
+          elMsg.textContent = '⚠️ Há valor maior que o saldo livre da entrada';
+          elMsg.className = 'font-bold text-rose-600';
+        } else {
+          elMsg.textContent = restanteVenda > 0.01
+            ? `Faltará na venda: ${this.fmtBRL(restanteVenda)}`
+            : Math.abs(restanteVenda) <= 0.01
+            ? '✅ Venda liquidada neste medidor'
+            : `⚠️ Excedente na venda: ${this.fmtBRL(Math.abs(restanteVenda))}`;
+          elMsg.className = `font-bold ${Math.abs(restanteVenda) <= 0.01 ? 'text-emerald-600' : 'text-amber-600'}`;
+        }
+      }
+
+      btnConfirmar.disabled = vals.length === 0 || erroEstouro;
+    };
+
     const renderTabela = (filtro: string = '') => {
       const tbody = document.getElementById('tbody-entradas-para-venda-nn');
-      const btnConfirmar = document.getElementById('btn-confirmar-venda-nn') as HTMLButtonElement;
       if (!tbody) return;
       const q = filtro.toLowerCase().trim();
       const filtradas = this.entradasDisponiveis.filter(e => {
@@ -487,6 +586,7 @@ export class ConciliarEntradaVendasModal {
 
       if (filtradas.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-xs text-slate-400">Nenhuma entrada bancária com saldo disponível.</td></tr>`;
+        atualizarResumoEBotao();
         return;
       }
 
@@ -498,11 +598,11 @@ export class ConciliarEntradaVendasModal {
             <td class="p-3 text-center"><input type="checkbox" class="chk-ent-nn w-4 h-4 accent-emerald-600 cursor-pointer" data-tx-id="${e.id}" ${item ? 'checked' : ''} /></td>
             <td class="p-3">
               <div class="font-bold">${new Date(e.data_transacao + 'T12:00:00').toLocaleDateString('pt-BR')}</div>
-              <div class="text-[10px] text-slate-400">${e.banco_origem || 'Conta'}</div>
+              <div class="text-[10px] text-slate-400">${escapeHtml(e.banco_origem || 'Conta')}</div>
             </td>
             <td class="p-3">
-              <div class="font-bold truncate max-w-[240px]">${e.descricao}</div>
-              ${e.pagador_nome ? `<div class="text-[10px] text-slate-400">${e.pagador_nome}</div>` : ''}
+              <div class="font-bold truncate max-w-[240px]">${escapeHtml(e.descricao)}</div>
+              ${e.pagador_nome ? `<div class="text-[10px] text-slate-400">${escapeHtml(e.pagador_nome)}</div>` : ''}
             </td>
             <td class="p-3 text-right font-black text-emerald-600">${this.fmtBRL(saldoLivre)}</td>
             <td class="p-3 text-right">
@@ -515,29 +615,41 @@ export class ConciliarEntradaVendasModal {
         `;
       }).join('');
 
-      const atualizarBtn = () => {
-        const vals = Array.from(this.alocacoesEntradas.values());
-        btnConfirmar.disabled = vals.length === 0 || vals.some(x => !(x.valorAlocado > 0));
-      };
-
       tbody.querySelectorAll('.chk-ent-nn').forEach(chk => {
         chk.addEventListener('change', () => {
           const id = chk.getAttribute('data-tx-id')!;
           const entrada = this.entradasDisponiveis.find(x => x.id === id);
           if (!entrada) return;
+          const tr = chk.closest('tr');
+          const inpVal = tr?.querySelector('.inp-ent-val-nn') as HTMLInputElement | null;
+          const inpTax = tr?.querySelector('.inp-ent-taxa-nn') as HTMLInputElement | null;
           const saldoLivre = entrada.saldo_disponivel ?? Math.max(0, Math.abs(entrada.valor) - (Number(entrada.total_alocado) || 0));
+
           if ((chk as HTMLInputElement).checked) {
+            const jaSelecionado = Array.from(this.alocacoesEntradas.values()).reduce((a, b) => a + b.valorAlocado + b.valorTaxaRetencao, 0);
+            const restanteVenda = Math.max(0, getSaldoMedidorSelecionado() - jaSelecionado);
+            const sugerido = restanteVenda > 0.01 ? Number(Math.min(saldoLivre, restanteVenda).toFixed(2)) : saldoLivre;
+            const taxaSugerida = Number(entrada.valor_taxa_origem) || 0;
             this.alocacoesEntradas.set(id, {
               entrada,
-              valorAlocado: saldoLivre,
-              valorTaxaRetencao: Number(entrada.valor_taxa_origem) || 0,
+              valorAlocado: sugerido,
+              valorTaxaRetencao: taxaSugerida,
               observacoes: ''
             });
+            if (inpVal) {
+              inpVal.disabled = false;
+              inpVal.value = String(sugerido);
+            }
+            if (inpTax) {
+              inpTax.disabled = false;
+              inpTax.value = String(taxaSugerida);
+            }
           } else {
             this.alocacoesEntradas.delete(id);
+            if (inpVal) inpVal.disabled = true;
+            if (inpTax) inpTax.disabled = true;
           }
-          renderTabela((document.getElementById('input-busca-entradas-nn') as HTMLInputElement)?.value || '');
-          atualizarBtn();
+          atualizarResumoEBotao();
         });
       });
 
@@ -545,8 +657,18 @@ export class ConciliarEntradaVendasModal {
         inp.addEventListener('input', () => {
           const id = inp.getAttribute('data-tx-id')!;
           const item = this.alocacoesEntradas.get(id);
-          if (item) item.valorAlocado = Number((inp as HTMLInputElement).value) || 0;
-          atualizarBtn();
+          const inputEl = inp as HTMLInputElement;
+          const val = Number(inputEl.value) || 0;
+          if (item) {
+            item.valorAlocado = val;
+            const saldoLivre = item.entrada.saldo_disponivel ?? Math.max(0, Math.abs(item.entrada.valor) - (Number(item.entrada.total_alocado) || 0));
+            if (val > saldoLivre + 0.01 || val <= 0) {
+              inputEl.classList.add('border-rose-500', 'text-rose-600');
+            } else {
+              inputEl.classList.remove('border-rose-500', 'text-rose-600');
+            }
+          }
+          atualizarResumoEBotao();
         });
       });
 
@@ -555,13 +677,14 @@ export class ConciliarEntradaVendasModal {
           const id = inp.getAttribute('data-tx-id')!;
           const item = this.alocacoesEntradas.get(id);
           if (item) item.valorTaxaRetencao = Math.max(0, Number((inp as HTMLInputElement).value) || 0);
-          atualizarBtn();
+          atualizarResumoEBotao();
         });
       });
 
-      atualizarBtn();
+      atualizarResumoEBotao();
     };
 
+    document.getElementById('select-venda-natureza-nn')?.addEventListener('change', () => atualizarResumoEBotao());
     document.getElementById('input-busca-entradas-nn')?.addEventListener('input', (e) => {
       renderTabela((e.target as HTMLInputElement).value);
     });
@@ -569,11 +692,13 @@ export class ConciliarEntradaVendasModal {
     document.getElementById('btn-confirmar-venda-nn')?.addEventListener('click', async () => {
       try {
         const naturezaAlocacao = (document.getElementById('select-venda-natureza-nn') as HTMLSelectElement).value as NaturezaAlocacaoVenda;
-        const produtoViagemId = (document.getElementById('select-venda-produto-nn') as HTMLSelectElement).value || null;
+        const prodSel = document.getElementById('select-venda-produto-nn') as HTMLSelectElement;
+        const produtoViagemId = prodSel.value || null;
+        const prodLoc = prodSel.selectedOptions?.[0]?.getAttribute('data-loc') || '';
         await ConciliacaoService.vincularVendaAEntradas({
           viagemId: v.viagemId,
           produtoViagemId,
-          codigoLocalizador: v.localizadores[0] || null,
+          codigoLocalizador: prodLoc || v.localizadores[0] || null,
           naturezaAlocacao,
           alocacoes: Array.from(this.alocacoesEntradas.values()).map(i => ({
             transacaoId: i.entrada.id,

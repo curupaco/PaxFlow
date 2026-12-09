@@ -1,6 +1,7 @@
 import { ConciliacaoService } from '../../services/conciliacaoService';
 import { FinCategoriaEntradaConciliacao } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
+import { escapeHtml } from '../../utils/textHelper';
 
 export class CategoriasEntradaModal {
   private static overlay: HTMLElement | null = null;
@@ -112,11 +113,11 @@ export class CategoriasEntradaModal {
         <div class="p-3.5 flex items-center justify-between gap-3 bg-white dark:bg-slate-900">
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-xs font-black text-slate-800 dark:text-slate-100">${cat.nome}</span>
+              <span class="text-xs font-black text-slate-800 dark:text-slate-100">${escapeHtml(cat.nome)}</span>
               ${cat.aguardando_venda ? `<span class="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-black">🕒 Aguardando Venda</span>` : ''}
               ${!cat.ativo ? `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-black">Inativa</span>` : ''}
             </div>
-            ${cat.descricao ? `<p class="text-[11px] text-slate-400 mt-0.5">${cat.descricao}</p>` : ''}
+            ${cat.descricao ? `<p class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(cat.descricao)}</p>` : ''}
           </div>
           <button type="button" class="btn-toggle-cat-entrada h-8 px-3 rounded-lg text-[11px] font-bold cursor-pointer ${cat.ativo ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}" data-id="${cat.id}" data-ativo="${cat.ativo}">
             ${cat.ativo ? 'Desativar' : 'Ativar'}
