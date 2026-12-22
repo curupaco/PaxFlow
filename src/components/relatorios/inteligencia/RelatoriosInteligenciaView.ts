@@ -11,6 +11,7 @@ import { obterProgressoNivel, BADGE_DEFINITIONS } from '../../../services/gamifi
 import { EditTravelModal } from '../../dashboard/EditTravelModal';
 import { calcularOrigensLeads } from '../../../controllers/relatoriosController';
 import { escapeHtml } from '../../../utils/textHelper';
+import { formatarNumeroCsvPtBr } from '../../../utils/csvFormatHelper';
 
 export interface RelatoriosInteligenciaContext {
   orcamentos: any[];
@@ -1079,9 +1080,9 @@ export class RelatoriosInteligenciaView {
         else if (o.status === 'AGUARDANDO') values.aguardando += val;
       });
 
-      csvContent += `Solicitado;${values.solicitado};15%;${values.solicitado * 0.15}\n`;
-      csvContent += `Em Andamento;${values.em_andamento};45%;${values.em_andamento * 0.45}\n`;
-      csvContent += `Aguardando;${values.aguardando};75%;${values.aguardando * 0.75}\n`;
+      csvContent += `Solicitado;${formatarNumeroCsvPtBr(values.solicitado)};15%;${formatarNumeroCsvPtBr(values.solicitado * 0.15)}\n`;
+      csvContent += `Em Andamento;${formatarNumeroCsvPtBr(values.em_andamento)};45%;${formatarNumeroCsvPtBr(values.em_andamento * 0.45)}\n`;
+      csvContent += `Aguardando;${formatarNumeroCsvPtBr(values.aguardando)};75%;${formatarNumeroCsvPtBr(values.aguardando * 0.75)}\n`;
       return csvContent;
     }
 
@@ -1089,7 +1090,7 @@ export class RelatoriosInteligenciaView {
       let csvContent = 'Origem;Leads Criados;Leads Concluidos Ganhos;Taxa Conversao;Receita Realizada (R$);Rentabilidade (R$);Tiquete Medio (R$)\n';
       const originStats = calcularOrigensLeads(data.orcamentos, data.viagens);
       Object.entries(originStats).forEach(([orig, stats]) => {
-        csvContent += `"${orig}";${stats.count};${stats.won};"${stats.conversao}%";${stats.revenue};${stats.rentabilidade};${stats.ticketMedio}\n`;
+        csvContent += `"${orig}";${stats.count};${stats.won};"${stats.conversao}%";${formatarNumeroCsvPtBr(stats.revenue)};${formatarNumeroCsvPtBr(stats.rentabilidade)};${formatarNumeroCsvPtBr(stats.ticketMedio)}\n`;
       });
       return csvContent;
     }

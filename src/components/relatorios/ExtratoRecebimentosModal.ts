@@ -1,4 +1,5 @@
 import { ItemExtratoRecebimento } from '../../controllers/relatoriosController';
+import { formatarNumeroCsvPtBr } from '../../utils/csvFormatHelper';
 
 export interface ExtratoRecebimentosOptions {
   itens: ItemExtratoRecebimento[];
@@ -379,10 +380,10 @@ export class ExtratoRecebimentosModal {
 
     itens.forEach(item => {
       const prodsStr = item.produtosVinculados
-        .map(p => `[${p.tipo}] ${p.fornecedor} ${p.descricao ? `(${p.descricao})` : ''} - R$ ${p.valorVenda.toFixed(2)}`)
+        .map(p => `[${p.tipo}] ${p.fornecedor} ${p.descricao ? `(${p.descricao})` : ''} - R$ ${formatarNumeroCsvPtBr(p.valorVenda)}`)
         .join(' | ');
 
-      const valorFormatado = item.valor.toFixed(2).replace('.', ',');
+      const valorFormatado = formatarNumeroCsvPtBr(item.valor);
 
       csvContent += `"${item.dataFormatada}";"${item.clienteNome.replace(/"/g, '""')}";"${item.destino.replace(/"/g, '""')}";"${item.viagemCodigoRef}";"${item.codigoLocalizador}";"${item.formaRecebimentoNome}";"${prodsStr.replace(/"/g, '""')}";"${item.consultorNome.replace(/"/g, '""')}";"${valorFormatado}"\n`;
     });

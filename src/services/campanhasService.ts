@@ -11,6 +11,7 @@
  */
 
 import { supabase } from './supabase';
+import { formatarNumeroCsvPtBr } from '../utils/csvFormatHelper';
 
 export type OrigemCampanha = 'todos' | 'viagens' | 'orcamentos';
 export type TipoVisao = 'oportunidade' | 'cliente_unico';
@@ -604,7 +605,7 @@ export class CampanhasService {
       escape(i.tipoDestino === 'nacional' ? 'Nacional' : 'Internacional'),
       escape(i.dataReferencia),
       escape(i.mesEmbarque ? String(i.mesEmbarque) : ''),
-      escape(i.valor.toFixed(2)),
+      escape(formatarNumeroCsvPtBr(i.valor)),
       escape(i.consultorNome),
       escape(i.statusOuEtapa),
       escape(i.fornecedores.join('; ')),

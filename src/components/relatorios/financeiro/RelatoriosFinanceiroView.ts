@@ -10,6 +10,7 @@ import { ExtratoRecebimentosModal } from '../ExtratoRecebimentosModal';
 import { EditTravelModal } from '../../dashboard/EditTravelModal';
 import { showCustomAlert, showCustomPrompt } from '../../../services/dialog';
 import { SendTemplateMessageModal } from '../../dashboard/SendTemplateMessageModal';
+import { formatarNumeroCsvPtBr } from '../../../utils/csvFormatHelper';
 
 export interface RelatoriosFinanceiroContext {
   viagens: any[];
@@ -818,11 +819,11 @@ export class RelatoriosFinanceiroView {
 
       // Linhas detalhadas por categoria
       resFat.categorias.forEach((c: any) => {
-        csvContent += `"${c.tipo}";${c.faturamento};${c.taxas};${c.comissao};${c.markup};${c.rav};${c.lucro};"${c.margem}%"\n`;
+        csvContent += `"${c.tipo}";${formatarNumeroCsvPtBr(c.faturamento)};${formatarNumeroCsvPtBr(c.taxas)};${formatarNumeroCsvPtBr(c.comissao)};${formatarNumeroCsvPtBr(c.markup)};${formatarNumeroCsvPtBr(c.rav)};${formatarNumeroCsvPtBr(c.lucro)};"${c.margem}%"\n`;
       });
 
       // Linha consolidada total
-      csvContent += `"CONSOLIDADO TOTAL";${resFat.faturamentoBruto};${resFat.taxasTotal};${resFat.comissaoTotal};${resFat.markupTotal};${resFat.ravTotal};${resFat.lucroLiquidoReal};"${resFat.margemMedia}%"\n`;
+      csvContent += `"CONSOLIDADO TOTAL";${formatarNumeroCsvPtBr(resFat.faturamentoBruto)};${formatarNumeroCsvPtBr(resFat.taxasTotal)};${formatarNumeroCsvPtBr(resFat.comissaoTotal)};${formatarNumeroCsvPtBr(resFat.markupTotal)};${formatarNumeroCsvPtBr(resFat.ravTotal)};${formatarNumeroCsvPtBr(resFat.lucroLiquidoReal)};"${resFat.margemMedia}%"\n`;
       return csvContent;
     }
 
@@ -832,7 +833,7 @@ export class RelatoriosFinanceiroView {
       perdidos.forEach((o: any) => {
         const tagMotivo = o.tags?.find((t: string) => t.startsWith('Desistência:'));
         const reason = tagMotivo ? tagMotivo.replace('Desistência: ', '').replace('Desistência:', '').trim() : 'Não informado';
-        csvContent += `"${o.nome_cliente || o.nomeCliente}";"${o.destino}";${o.valorProposta || o.valor_proposta || 0};"${reason}"\n`;
+        csvContent += `"${o.nome_cliente || o.nomeCliente}";"${o.destino}";${formatarNumeroCsvPtBr(o.valorProposta || o.valor_proposta || 0)};"${reason}"\n`;
       });
       return csvContent;
     }
@@ -864,9 +865,9 @@ export class RelatoriosFinanceiroView {
         }
       });
 
-      csvContent += `"Faturamento Comercial";"Consolidado";"-";${faturamentoTotal}\n`;
-      csvContent += `"Total Recebido";"Consolidado";"-";${totalPago}\n`;
-      csvContent += `"Saldo Pendente";"Consolidado";"-";${Math.max(0, faturamentoTotal - totalPago)}\n`;
+      csvContent += `"Faturamento Comercial";"Consolidado";"-";${formatarNumeroCsvPtBr(faturamentoTotal)}\n`;
+      csvContent += `"Total Recebido";"Consolidado";"-";${formatarNumeroCsvPtBr(totalPago)}\n`;
+      csvContent += `"Saldo Pendente";"Consolidado";"-";${formatarNumeroCsvPtBr(Math.max(0, faturamentoTotal - totalPago))}\n`;
 
       // Export warnings
       viagensAtivas.forEach((v: any) => {

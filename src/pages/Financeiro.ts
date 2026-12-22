@@ -19,6 +19,7 @@ import { renderHelpIcon } from '../utils/helpHelper';
 import { ConciliacaoPage } from './Conciliacao';
 import { podeAcessarFinanceiro } from '../utils/permissaoFinanceiro';
 import { attachCurrencyMask, parsePastedCurrency } from '../utils/masks';
+import { gerarCsvContasPagar } from '../utils/csvFormatHelper';
 
 export type FinSubView = 'contas' | 'fluxo' | 'conciliacao' | 'plano';
 
@@ -3798,21 +3799,7 @@ export class FinanceiroPage {
       return;
     }
 
-    const headers = ['Vencimento Nominal', 'Vencimento Operacional', 'Data Pagamento', 'Favorecido', 'Descrição', 'Tipo Custo', 'Categoria', 'Valor Nominal', 'Valor Pago', 'Status'];
-    const rows = this.contas.map(c => [
-      c.data_vencimento,
-      c.data_vencimento_operacional || c.data_vencimento,
-      c.data_pagamento || '',
-      `"${(c.favorecido || '').replace(/"/g, '""')}"`,
-      `"${(c.descricao || '').replace(/"/g, '""')}"`,
-      `"${(c.tipo_custo?.nome || '').replace(/"/g, '""')}"`,
-      `"${(c.categoria?.nome || '').replace(/"/g, '""')}"`,
-      c.valor_nominal,
-      c.valor_pago || 0,
-      c.status
-    ]);
-
-    const csvContent = [headers.join(';'), ...rows.map(r => r.join(';'))].join('\n');
+    const csvContent = gerarCsvContasPagar(this.contas);
     const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -3827,6 +3814,7 @@ export class FinanceiroPage {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   // ==========================================================================

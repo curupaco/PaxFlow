@@ -10,6 +10,7 @@ import { CampanhasService, FiltrosCampanha, PresetCampanha } from '../../../serv
 import { showCustomPrompt } from '../../../services/dialog';
 import { SendTemplateMessageModal } from '../../dashboard/SendTemplateMessageModal';
 import { ORIGENS_LEAD_PADRAO } from '../../../controllers/cadastrosController';
+import { formatarNumeroCsvPtBr } from '../../../utils/csvFormatHelper';
 
 export interface RelatoriosComercialContext {
   viagens: any[];
@@ -1320,7 +1321,7 @@ export class RelatoriosComercialView {
           return sum + (totalRavViagem * fatiaRav);
         }, 0);
         
-        csvContent += `"${c.nome}";${subOrc.length};${cAceito};"${cConv}%";${cSales};${cRav}\n`;
+        csvContent += `"${c.nome}";${subOrc.length};${cAceito};"${cConv}%";${formatarNumeroCsvPtBr(cSales)};${formatarNumeroCsvPtBr(cRav)}\n`;
       });
       return csvContent;
     }

@@ -498,7 +498,7 @@ describe('RelatoriosController - Faturamento e Lucratividade com Filtro de Produ
 
     // No CSV: cabeçalho com coluna Rentabilidade (R$) entre Receita e Tíquete Médio
     expect(csv).toContain('Receita Realizada (R$);Rentabilidade (R$);Tiquete Medio (R$)');
-    expect(csv).toContain('"Instagram";1;1;"100%";10000;1800;10000');
+    expect(csv).toContain('"Instagram";1;1;"100%";10000,00;1800,00;10000,00');
   });
 
   it('deve ratear faturamento e comissão proporcionalmente para consultor com participação em viagens divididas', () => {
