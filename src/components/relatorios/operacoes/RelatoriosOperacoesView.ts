@@ -8,7 +8,9 @@
  */
 
 import { ContatosEmbarqueService } from '../../../services/contatosEmbarqueService';
-import { SatisfacaoService, FeedbackNpsItem } from '../../../services/satisfacaoService';import { SendTemplateMessageModal } from '../../dashboard/SendTemplateMessageModal';
+import { SatisfacaoService, FeedbackNpsItem } from '../../../services/satisfacaoService';
+import { SendTemplateMessageModal } from '../../dashboard/SendTemplateMessageModal';
+import { escapeHtml } from '../../../utils/textHelper';
 
 export interface RelatoriosOperacoesContext {
   user: any;
@@ -415,9 +417,6 @@ export class RelatoriosOperacoesView {
               Monitore a percepção e lealdade dos passageiros pós-viagem através da métrica Net Promoter Score e feedbacks qualitativos.
             </p>
           </div>
-          <button id="btn-exportar-nps-csv" type="button" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md transition flex items-center gap-1.5 uppercase tracking-wider shrink-0 cursor-pointer">
-            <span>📊</span> Exportar CSV
-          </button>
         </div>
 
         <!-- Cards de Indicadores do NPS -->
@@ -480,7 +479,7 @@ export class RelatoriosOperacoesView {
 
           <!-- Busca Textual -->
           <div class="relative w-full sm:w-72">
-            <input id="input-nps-busca" type="text" placeholder="Buscar por cliente, destino ou texto..." value="${ctx.satisfacaoBuscaTexto}" class="w-full text-xs font-semibold pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input id="input-nps-busca" type="text" placeholder="Buscar por cliente, destino ou texto..." value="${escapeHtml(ctx.satisfacaoBuscaTexto || '')}" class="w-full text-xs font-semibold pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             <span class="absolute left-2.5 top-2.5 text-slate-400 text-xs">🔍</span>
           </div>
         </div>
@@ -1073,15 +1072,27 @@ export class RelatoriosOperacoesView {
       const inputBusca = document.getElementById('input-nps-busca') as HTMLInputElement;
       if (inputBusca) {
         inputBusca.addEventListener('input', (e: any) => {
-          ctx.satisfacaoBuscaTexto = e.target.value;
+          const target = e.target as HTMLInputElement;
+          const selStart = target.selectionStart;
+          const selEnd = target.selectionEnd;
+          ctx.satisfacaoBuscaTexto = target.value;
           ctx.onStateChange();
+          const reInput = document.getElementById('input-nps-busca') as HTMLInputElement | null;
+          if (reInput) {
+            reInput.focus();
+            if (selStart !== null && selEnd !== null) {
+              try { reInput.setSelectionRange(selStart, selEnd); } catch (_) {}
+            }
+          }
         });
       }
 
-      // Exportar CSV de NPS
-      document.getElementById('btn-exportar-nps-csv')?.addEventListener('click', () => {
-        ctx.exportToCSV();
-      });
+      if (ctx.satisfacaoBuscaTexto) {
+        const inputBusca = document.getElementById('input-nps-busca') as HTMLInputElement | null;
+        if (inputBusca) {
+          inputBusca.value = ctx.satisfacaoBuscaTexto;
+        }
+      }
     }
 
     // Botão de WhatsApp / Visualização de Conversa no Digisac em todas as abas operacionais
@@ -1193,6 +1204,9 @@ export class RelatoriosOperacoesView {
       
       const list: any[] = [];
       ctx.viagens.forEach((v: any) => {
+        if (ctx.consultorIdFilter !== 'todos' && String(v.consultor_id) !== String(ctx.consultorIdFilter)) {
+          return;
+        }
         const clientName = v.cliente?.nome || 'Passageiro';
         const clientPhone = v.cliente?.telefone || '';
         const consultorName = ctx.consultores.find(c => c.id === v.consultor_id)?.nome || 'Consultor';
@@ -1204,6 +1218,9 @@ export class RelatoriosOperacoesView {
             const hasAlert = ctx.lembretes.some((l: any) => l.viagem_id === v.id && l.data_lembrete === emb.dataStr);
             const contatoRegistro = contatosViagem[emb.chave];
             const contatoFeito = Boolean(contatoRegistro?.feito);
+
+            if (ctx.filtroContatoEmbarque === 'feitos' && !contatoFeito) return;
+            if (ctx.filtroContatoEmbarque === 'pendentes' && contatoFeito) return;
 
             list.push({
               data: emb.dataStr,
@@ -1222,9 +1239,10 @@ export class RelatoriosOperacoesView {
 
       list.sort((a, b) => a.data.localeCompare(b.data));
 
+      const escCsv = (v: any) => String(v ?? '').replace(/"/g, '""');
       list.forEach((item: any) => {
         const dateFormatted = item.data.split('-').reverse().join('/');
-        csvContent += `"${dateFormatted}";"${item.cliente}";"${item.telefone}";"${item.destino}";"${item.tipo}";"${item.loc}";"${item.consultor}";"${item.hasAlert ? 'Sim' : 'Não'}";"${item.contatoFeito ? 'Feito' : 'Pendente'}"\n`;
+        csvContent += `"${escCsv(dateFormatted)}";"${escCsv(item.cliente)}";"${escCsv(item.telefone)}";"${escCsv(item.destino)}";"${escCsv(item.tipo)}";"${escCsv(item.loc)}";"${escCsv(item.consultor)}";"${item.hasAlert ? 'Sim' : 'Não'}";"${item.contatoFeito ? 'Feito' : 'Pendente'}"\n`;
       });
       return csvContent;
     }
@@ -1232,7 +1250,7 @@ export class RelatoriosOperacoesView {
     if (activeTab === 'satisfacao') {
       let csvContent = 'Nota;Categoria;Passageiro;Telefone;Destino;Consultor;Depoimento;Data\n';
       const rawFeedbacks = ctx.feedbacksNps || [];
-      const feedbacksItem: FeedbackNpsItem[] = rawFeedbacks.map(f => {
+      let feedbacksItem: FeedbackNpsItem[] = rawFeedbacks.map(f => {
         const v = ctx.viagens.find(via => via.id === f.viagem_id);
         const cli = ctx.clientes.find(c => c.id === f.cliente_id) || (v ? v.cliente : undefined);
         const cons = ctx.consultores.find(c => c.id === (f.consultor_id || v?.consultor_id));
@@ -1265,11 +1283,32 @@ export class RelatoriosOperacoesView {
         };
       });
 
+      feedbacksItem = feedbacksItem.filter(f => {
+        const dStr = f.created_at ? f.created_at.slice(0, 10) : '';
+        if (ctx.dataInicio && dStr && dStr < ctx.dataInicio) return false;
+        if (ctx.dataFim && dStr && dStr > ctx.dataFim) return false;
+        if (ctx.consultorIdFilter && ctx.consultorIdFilter !== 'todos') {
+          const cid = f.consultor_id || f.viagem?.consultor_id;
+          if (cid !== ctx.consultorIdFilter) return false;
+        }
+        const classif = SatisfacaoService.classificarNps(f.nps_rating);
+        if (ctx.satisfacaoFiltroCategoria === 'promotores' && classif.categoria !== 'promotor') return false;
+        if (ctx.satisfacaoFiltroCategoria === 'neutros' && classif.categoria !== 'neutro') return false;
+        if (ctx.satisfacaoFiltroCategoria === 'detratores' && classif.categoria !== 'detrator') return false;
+        if (ctx.satisfacaoFiltroCategoria === 'com_comentario' && !(f.comentarios || '').trim()) return false;
+        const q = (ctx.satisfacaoBuscaTexto || '').trim().toLowerCase();
+        if (q) {
+          const alvo = `${f.cliente?.nome || ''} ${f.viagem?.destino || ''} ${f.consultor?.nome || ''} ${f.comentarios || ''}`.toLowerCase();
+          if (!alvo.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const escCsv = (v: any) => String(v ?? '').replace(/"/g, '""');
       feedbacksItem.forEach(f => {
         const classificacao = SatisfacaoService.classificarNps(f.nps_rating);
         const dStr = f.created_at ? f.created_at.slice(0, 10).split('-').reverse().join('/') : '-';
-        const depoimentoLimpo = (f.comentarios || '').replace(/"/g, '""');
-        csvContent += `${f.nps_rating};"${classificacao.categoria.toUpperCase()}";"${f.cliente?.nome || ''}";"${f.cliente?.telefone || ''}";"${f.viagem?.destino || ''}";"${f.consultor?.nome || ''}";"${depoimentoLimpo}";"${dStr}"\n`;
+        csvContent += `${f.nps_rating};"${escCsv(classificacao.categoria.toUpperCase())}";"${escCsv(f.cliente?.nome || '')}";"${escCsv(f.cliente?.telefone || '')}";"${escCsv(f.viagem?.destino || '')}";"${escCsv(f.consultor?.nome || '')}";"${escCsv(f.comentarios || '')}";"${escCsv(dStr)}"\n`;
       });
       return csvContent;
     }

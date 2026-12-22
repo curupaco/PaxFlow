@@ -5,6 +5,7 @@ import { MetasService } from '../services/metasService';
 import { BADGE_DEFINITIONS } from '../services/gamification';
 import { parseBrFloat } from '../services/csvImporter';
 import { renderHelpIcon } from '../utils/helpHelper';
+import { attachModalDismiss, withButtonLoading } from '../utils/modalHelper';
 import { attachCurrencyMask, formatBrDateToIso, formatIsoDateToBr } from '../utils/masks';
 import { ORIGENS_LEAD_PADRAO, sanitizarOrigemLead, verificarOrigemEmUso } from '../controllers/cadastrosController';
 
@@ -16,6 +17,8 @@ export class CadastrosPage {
   
   // Gestão de Abas
   private activeTab: 'tipos' | 'destinos' | 'formas' | 'campanhas' | 'templates' | 'metas' | 'origens' = 'tipos';
+  private formDirty: boolean = false;
+  private modalDismissCleanup: (() => void) | null = null;
 
   // Estado para formulário de cadastro/edição de Tipos
   private editandoTipoId: string | null = null;
@@ -88,8 +91,16 @@ export class CadastrosPage {
     }
   }
 
+  private limparModalDismiss(): void {
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+  }
+
   public destroy(): void {
-    // Limpeza de recursos se necessário
+    this.limparModalDismiss();
+    ['novo-template-overlay', 'nova-campanha-overlay', 'editar-campanha-overlay', 'nova-meta-overlay', 'editar-meta-overlay'].forEach(id => {
+      document.getElementById(id)?.remove();
+    });
   }
 
   /**
@@ -527,7 +538,7 @@ export class CadastrosPage {
                     <div>
                       <div class="flex items-center justify-between mb-1.5">
                         <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">Ícone *</label>
-                        <span class="text-xs font-bold text-slate-400">Selecionado: <span class="text-base font-normal ml-0.5">${this.selectedIconForma}</span></span>
+                        <span class="text-xs font-bold text-slate-400">Selecionado: <span id="preview-icone-forma" class="text-base font-normal ml-0.5">${this.selectedIconForma}</span></span>
                       </div>
                       <div class="grid grid-cols-5 gap-1.5 p-2 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-800" id="grid-forma-icones">
                         ${this.iconesFormaDisponiveis.map(ico => {
@@ -551,7 +562,7 @@ export class CadastrosPage {
                     </label>
                     
                     <div class="flex gap-2 pt-1">
-                      <button type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] tracking-wider rounded-lg shadow-sm transition uppercase cursor-pointer">
+                      <button id="btn-salvar-forma" type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] tracking-wider rounded-lg shadow-sm transition uppercase cursor-pointer">
                         ${this.editandoFormaId ? 'Salvar Alterações' : 'Cadastrar Forma'}
                       </button>
                       ${this.editandoFormaId ? `
@@ -648,7 +659,7 @@ export class CadastrosPage {
                     <div>
                       <div class="flex items-center justify-between mb-1.5">
                         <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase">Ícone / Emoji *</label>
-                        <span class="text-xs font-bold text-slate-400">Selecionado: <span class="text-base font-normal ml-0.5">${this.selectedIconOrigem}</span></span>
+                        <span class="text-xs font-bold text-slate-400">Selecionado: <span id="preview-icone-origem" class="text-base font-normal ml-0.5">${this.selectedIconOrigem}</span></span>
                       </div>
                       <div class="grid grid-cols-5 gap-1.5 p-2 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-800" id="grid-origem-icones">
                         ${this.iconesOrigemDisponiveis.map(ico => {
@@ -664,7 +675,7 @@ export class CadastrosPage {
                     </div>
                     
                     <div class="flex gap-2 pt-1">
-                      <button type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] tracking-wider rounded-lg shadow-sm transition uppercase cursor-pointer">
+                      <button id="btn-salvar-origem" type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] tracking-wider rounded-lg shadow-sm transition uppercase cursor-pointer">
                         ${this.editandoOrigemId ? 'Salvar Alterações' : 'Cadastrar Origem'}
                       </button>
                       ${this.editandoOrigemId ? `
@@ -1088,6 +1099,7 @@ export class CadastrosPage {
         const field = el.getAttribute('data-field') as keyof CampoAdicional;
 
         (this.camposAdicionaisEmEdicao[idx] as any)[field] = el.value;
+        this.formDirty = true;
 
         // Se o tipo mudou, re-renderizar para mostrar/esconder o campo de opções
         if (field === 'tipo') {
@@ -1107,6 +1119,7 @@ export class CadastrosPage {
         const el = e.target as HTMLInputElement;
         const idx = Number(el.getAttribute('data-idx'));
         this.camposAdicionaisEmEdicao[idx].obrigatorio = el.checked;
+        this.formDirty = true;
       });
     });
 
@@ -1116,6 +1129,7 @@ export class CadastrosPage {
         const el = e.currentTarget as HTMLButtonElement;
         const idx = Number(el.getAttribute('data-idx'));
         this.camposAdicionaisEmEdicao.splice(idx, 1);
+        this.formDirty = true;
         this.renderCamposAdicionaisList();
       });
     });
@@ -1125,48 +1139,29 @@ export class CadastrosPage {
    * Associa os eventos gerais da tela
    */
   private setupEventListeners(): void {
+    const trocarAba = async (novaAba: typeof this.activeTab) => {
+      if (this.activeTab === novaAba) return;
+      if (this.formDirty) {
+        const confirmar = await showCustomConfirm(
+          'Existem alterações não salvas no formulário atual. Deseja descartá-las e trocar de aba?',
+          'Descartar Alterações'
+        );
+        if (!confirmar) return;
+      }
+      this.formDirty = false;
+      this.activeTab = novaAba;
+      this.render();
+      this.setupEventListeners();
+    };
+
     // 0. Alternar Abas (Tabs)
-    document.getElementById('tab-tipos-servicos')?.addEventListener('click', () => {
-      this.activeTab = 'tipos';
-      this.render();
-      this.setupEventListeners();
-    });
-
-    document.getElementById('tab-gestao-destinos')?.addEventListener('click', () => {
-      this.activeTab = 'destinos';
-      this.render();
-      this.setupEventListeners();
-    });
-
-    document.getElementById('tab-formas-recebimento')?.addEventListener('click', () => {
-      this.activeTab = 'formas';
-      this.render();
-      this.setupEventListeners();
-    });
-
-    document.getElementById('tab-origens-lead')?.addEventListener('click', () => {
-      this.activeTab = 'origens';
-      this.render();
-      this.setupEventListeners();
-    });
-
-    document.getElementById('tab-campanhas-btn')?.addEventListener('click', () => {
-      this.activeTab = 'campanhas';
-      this.render();
-      this.setupEventListeners();
-    });
-
-    document.getElementById('tab-templates-btn')?.addEventListener('click', () => {
-      this.activeTab = 'templates';
-      this.render();
-      this.setupEventListeners();
-    });
-
-    document.getElementById('tab-metas-btn')?.addEventListener('click', () => {
-      this.activeTab = 'metas';
-      this.render();
-      this.setupEventListeners();
-    });
+    document.getElementById('tab-tipos-servicos')?.addEventListener('click', () => void trocarAba('tipos'));
+    document.getElementById('tab-gestao-destinos')?.addEventListener('click', () => void trocarAba('destinos'));
+    document.getElementById('tab-formas-recebimento')?.addEventListener('click', () => void trocarAba('formas'));
+    document.getElementById('tab-origens-lead')?.addEventListener('click', () => void trocarAba('origens'));
+    document.getElementById('tab-campanhas-btn')?.addEventListener('click', () => void trocarAba('campanhas'));
+    document.getElementById('tab-templates-btn')?.addEventListener('click', () => void trocarAba('templates'));
+    document.getElementById('tab-metas-btn')?.addEventListener('click', () => void trocarAba('metas'));
 
     if (this.activeTab === 'campanhas') {
       this.setupCampanhasEvents();
@@ -1190,6 +1185,7 @@ export class CadastrosPage {
           obrigatorio: false,
           alvo: 'dados_adicionais'
         });
+        this.formDirty = true;
         this.renderCamposAdicionaisList();
       });
 
@@ -1200,6 +1196,7 @@ export class CadastrosPage {
           const input = document.getElementById('input-tipo-icone') as HTMLInputElement;
           if (emoji && input) {
             input.value = emoji;
+            this.formDirty = true;
             input.focus();
           }
         });
@@ -1207,20 +1204,32 @@ export class CadastrosPage {
 
       // 2. Submissão do Formulário de Tipo
       const form = document.getElementById('form-cadastro-tipo') as HTMLFormElement;
+      form?.addEventListener('input', () => { this.formDirty = true; });
+      form?.addEventListener('change', () => { this.formDirty = true; });
       form?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        await this.salvarTipoProduto();
+        const btn = document.getElementById('btn-salvar-tipo') as HTMLButtonElement | null;
+        await withButtonLoading(btn, '⏳ Salvando...', async () => {
+          const ok = await this.salvarTipoProduto();
+          if (ok) this.formDirty = false;
+        });
       });
 
       // 3. Botão Cancelar Edição
       document.getElementById('btn-cancelar-edicao')?.addEventListener('click', () => {
+        this.formDirty = false;
         this.resetForm();
       });
 
       // 4. Botões de Ação na Tabela (Editar e Toggle Status)
       const btnEditar = this.container.querySelectorAll('.btn-editar-tipo');
       btnEditar.forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
+          if (this.formDirty) {
+            const ok = await showCustomConfirm('Existem alterações não salvas. Deseja descartá-las para editar outro registro?', 'Descartar Alterações');
+            if (!ok) return;
+          }
+          this.formDirty = false;
           const id = btn.getAttribute('data-id');
           const tipo = this.tiposProduto.find(t => t.id === id);
           if (tipo) {
@@ -1250,13 +1259,20 @@ export class CadastrosPage {
 
       // B. Submissão do Formulário de Destino
       const formDestino = document.getElementById('form-cadastro-destino') as HTMLFormElement;
+      formDestino?.addEventListener('input', () => { this.formDirty = true; });
+      formDestino?.addEventListener('change', () => { this.formDirty = true; });
       formDestino?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        await this.salvarDestino();
+        const btn = document.getElementById('btn-salvar-destino') as HTMLButtonElement | null;
+        await withButtonLoading(btn, '⏳ Salvando...', async () => {
+          const ok = await this.salvarDestino();
+          if (ok) this.formDirty = false;
+        });
       });
 
       // C. Cancelar Edição de Destino
       document.getElementById('btn-cancelar-destino-edicao')?.addEventListener('click', () => {
+        this.formDirty = false;
         this.editandoDestinoId = null;
         this.render();
         this.setupEventListeners();
@@ -1264,7 +1280,12 @@ export class CadastrosPage {
 
       // D. Botões de Ação na Tabela (Editar e Excluir)
       this.container.querySelectorAll('.btn-editar-destino').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
+          if (this.formDirty) {
+            const ok = await showCustomConfirm('Existem alterações não salvas. Deseja descartá-las para editar outro registro?', 'Descartar Alterações');
+            if (!ok) return;
+          }
+          this.formDirty = false;
           const id = btn.getAttribute('data-id');
           if (id) {
             this.editandoDestinoId = id;
@@ -1283,27 +1304,41 @@ export class CadastrosPage {
         });
       });
     } else if (this.activeTab === 'formas') {
-      // 1. Seleção de ícones no grid
+      // 1. Seleção de ícones no grid (sem re-renderizar para preservar inputs preenchidos)
       this.container.querySelectorAll('.btn-select-icone-forma').forEach(btn => {
         btn.addEventListener('click', () => {
           const ico = btn.getAttribute('data-icon') || '💵';
           this.selectedIconForma = ico;
+          this.formDirty = true;
           const inputIcone = document.getElementById('input-forma-icone') as HTMLInputElement;
           if (inputIcone) inputIcone.value = ico;
-          this.render();
-          this.setupEventListeners();
+          const previewEl = document.getElementById('preview-icone-forma');
+          if (previewEl) previewEl.textContent = ico;
+          this.container.querySelectorAll('.btn-select-icone-forma').forEach(b => {
+            b.classList.remove('border-2', 'border-indigo-600', 'bg-indigo-50', 'dark:bg-indigo-950/60', 'shadow-sm', 'scale-105');
+            b.classList.add('border', 'border-transparent', 'hover:border-slate-200', 'dark:hover:border-slate-700', 'hover:bg-white', 'dark:hover:bg-slate-800', 'text-slate-700', 'dark:text-slate-300');
+          });
+          btn.classList.remove('border', 'border-transparent', 'hover:border-slate-200', 'dark:hover:border-slate-700', 'hover:bg-white', 'dark:hover:bg-slate-800', 'text-slate-700', 'dark:text-slate-300');
+          btn.classList.add('border-2', 'border-indigo-600', 'bg-indigo-50', 'dark:bg-indigo-950/60', 'shadow-sm', 'scale-105');
         });
       });
 
       // 2. Submissão do formulário de forma
       const formForma = document.getElementById('form-cadastro-forma') as HTMLFormElement;
+      formForma?.addEventListener('input', () => { this.formDirty = true; });
+      formForma?.addEventListener('change', () => { this.formDirty = true; });
       formForma?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        await this.salvarFormaRecebimento();
+        const btn = document.getElementById('btn-salvar-forma') as HTMLButtonElement | null;
+        await withButtonLoading(btn, '⏳ Salvando...', async () => {
+          const ok = await this.salvarFormaRecebimento();
+          if (ok) this.formDirty = false;
+        });
       });
 
       // 3. Cancelar Edição de Forma
       document.getElementById('btn-cancelar-forma-edicao')?.addEventListener('click', () => {
+        this.formDirty = false;
         this.editandoFormaId = null;
         this.selectedIconForma = '💵';
         this.render();
@@ -1312,7 +1347,12 @@ export class CadastrosPage {
 
       // 4. Botão Editar Forma
       this.container.querySelectorAll('.btn-editar-forma').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
+          if (this.formDirty) {
+            const ok = await showCustomConfirm('Existem alterações não salvas. Deseja descartá-las para editar outro registro?', 'Descartar Alterações');
+            if (!ok) return;
+          }
+          this.formDirty = false;
           const id = btn.getAttribute('data-id');
           const forma = this.formasRecebimento.find(f => f.id === id);
           if (forma) {
@@ -1332,23 +1372,36 @@ export class CadastrosPage {
         });
       });
     } else if (this.activeTab === 'origens') {
-      // 1. Seleção de ícones no grid
+      // 1. Seleção de ícones no grid (sem re-renderizar para preservar inputs preenchidos)
       this.container.querySelectorAll('.btn-select-icone-origem').forEach(btn => {
         btn.addEventListener('click', () => {
           const ico = btn.getAttribute('data-icon') || '📣';
           this.selectedIconOrigem = ico;
+          this.formDirty = true;
           const inputIcone = document.getElementById('input-origem-icone') as HTMLInputElement;
           if (inputIcone) inputIcone.value = ico;
-          this.render();
-          this.setupEventListeners();
+          const previewEl = document.getElementById('preview-icone-origem');
+          if (previewEl) previewEl.textContent = ico;
+          this.container.querySelectorAll('.btn-select-icone-origem').forEach(b => {
+            b.classList.remove('border-2', 'border-indigo-600', 'bg-indigo-50', 'dark:bg-indigo-950/60', 'shadow-sm', 'scale-105');
+            b.classList.add('border', 'border-transparent', 'hover:border-slate-200', 'dark:hover:border-slate-700', 'hover:bg-white', 'dark:hover:bg-slate-800', 'text-slate-700', 'dark:text-slate-300');
+          });
+          btn.classList.remove('border', 'border-transparent', 'hover:border-slate-200', 'dark:hover:border-slate-700', 'hover:bg-white', 'dark:hover:bg-slate-800', 'text-slate-700', 'dark:text-slate-300');
+          btn.classList.add('border-2', 'border-indigo-600', 'bg-indigo-50', 'dark:bg-indigo-950/60', 'shadow-sm', 'scale-105');
         });
       });
 
       // 2. Submissão do formulário de origem
       const formOrigem = document.getElementById('form-cadastro-origem') as HTMLFormElement;
+      formOrigem?.addEventListener('input', () => { this.formDirty = true; });
+      formOrigem?.addEventListener('change', () => { this.formDirty = true; });
       formOrigem?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        await this.salvarOrigemLead();
+        const btn = document.getElementById('btn-salvar-origem') as HTMLButtonElement | null;
+        await withButtonLoading(btn, '⏳ Salvando...', async () => {
+          const ok = await this.salvarOrigemLead();
+          if (ok) this.formDirty = false;
+        });
       });
 
       // 3. Cancelar Edição de Origem
@@ -1358,7 +1411,12 @@ export class CadastrosPage {
 
       // 4. Botão Editar Origem
       this.container.querySelectorAll('.btn-editar-origem').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
+          if (this.formDirty) {
+            const ok = await showCustomConfirm('Existem alterações não salvas. Deseja descartá-las para editar outro registro?', 'Descartar Alterações');
+            if (!ok) return;
+          }
+          this.formDirty = false;
           const id = btn.getAttribute('data-id');
           const origem = this.origensLead.find(o => o.id === id);
           if (origem) {
@@ -1421,16 +1479,18 @@ export class CadastrosPage {
       const displayName = isArrumar ? d.nome.replace('ARRUMAR | ', '⚠️ Arrumar: ') : d.nome;
       const displayPais = isArrumar ? '<span class="text-rose-500 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-full text-[10px] font-black uppercase">Pendente</span>' : d.pais;
       return `
-        <tr class="border-b border-slate-100/50 dark:border-slate-800/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/20 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors animate-fade-in">
-          <td class="py-3 px-4">${displayName}</td>
-          <td class="py-3 px-4">${displayPais}</td>
-          <td class="py-3 px-4 text-right space-x-2">
-            <button data-id="${d.id}" class="btn-editar-destino p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition" title="Editar Destino">
-              ✏️
-            </button>
-            <button data-id="${d.id}" class="btn-excluir-destino p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition" title="Excluir Destino">
-              🗑️
-            </button>
+        <tr class="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors">
+          <td class="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-100">${displayName}</td>
+          <td class="py-2.5 px-3">${displayPais}</td>
+          <td class="py-2.5 px-3 text-center whitespace-nowrap">
+            <div class="inline-flex items-center justify-center gap-1.5">
+              <button data-id="${d.id}" class="btn-editar-destino h-8 w-8 inline-flex items-center justify-center hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition cursor-pointer" title="Editar Destino">
+                ✏️
+              </button>
+              <button data-id="${d.id}" class="btn-excluir-destino h-8 w-8 inline-flex items-center justify-center hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer" title="Excluir Destino">
+                🗑️
+              </button>
+            </div>
           </td>
         </tr>
       `;
@@ -1438,7 +1498,12 @@ export class CadastrosPage {
 
     // Reassociar eventos aos botões
     tbody.querySelectorAll('.btn-editar-destino').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
+        if (this.formDirty) {
+          const ok = await showCustomConfirm('Existem alterações não salvas. Deseja descartá-las para editar outro registro?', 'Descartar Alterações');
+          if (!ok) return;
+        }
+        this.formDirty = false;
         const id = btn.getAttribute('data-id');
         if (id) {
           this.editandoDestinoId = id;
@@ -1461,13 +1526,13 @@ export class CadastrosPage {
   /**
    * Salva ou atualiza o destino no Supabase
    */
-  private async salvarDestino(): Promise<void> {
+  private async salvarDestino(): Promise<boolean> {
     const nomeVal = (document.getElementById('input-destino-nome') as HTMLInputElement).value.trim();
     const paisVal = (document.getElementById('input-destino-pais') as HTMLInputElement).value.trim();
 
     if (!nomeVal || !paisVal) {
       this.showToast('Por favor, preencha todos os campos obrigatórios.', 'error');
-      return;
+      return false;
     }
 
     // Verificar duplicidade antes de inserir/atualizar (case-insensitive)
@@ -1482,7 +1547,7 @@ export class CadastrosPage {
 
     if (duplicado) {
       this.showToast(`O destino "${nomeVal}, ${paisVal}" já está cadastrado.`, 'error');
-      return;
+      return false;
     }
 
     const payload = {
@@ -1510,12 +1575,15 @@ export class CadastrosPage {
       }
 
       this.editandoDestinoId = null;
+      this.formDirty = false;
       await this.loadDestinos();
       this.render();
       this.setupEventListeners();
+      return true;
     } catch (err: any) {
       console.error('Erro ao salvar destino:', err);
       this.showToast('Falha ao salvar destino.', 'error', err);
+      return false;
     }
   }
 
@@ -1540,6 +1608,11 @@ export class CadastrosPage {
         .eq('id', id);
 
       if (error) throw error;
+
+      if (this.editandoDestinoId === id) {
+        this.editandoDestinoId = null;
+        this.formDirty = false;
+      }
 
       this.showToast('Destino excluído com sucesso!', 'success');
       await this.loadDestinos();
@@ -1572,14 +1645,14 @@ export class CadastrosPage {
     }
   }
 
-  private async salvarFormaRecebimento(): Promise<void> {
+  private async salvarFormaRecebimento(): Promise<boolean> {
     const nomeVal = (document.getElementById('input-forma-nome') as HTMLInputElement).value.trim();
     const iconeVal = (document.getElementById('input-forma-icone') as HTMLInputElement).value;
     const entraNoBancoVal = (document.getElementById('input-forma-entra-banco') as HTMLInputElement)?.checked !== false;
 
     if (!nomeVal) {
       this.showToast('Por favor, insira o Tipo de Recebimento.', 'error');
-      return;
+      return false;
     }
 
     const payload = {
@@ -1609,12 +1682,15 @@ export class CadastrosPage {
 
       this.editandoFormaId = null;
       this.selectedIconForma = '💵';
+      this.formDirty = false;
       await this.loadFormasRecebimento();
       this.render();
       this.setupEventListeners();
+      return true;
     } catch (err: any) {
       console.error('Erro ao salvar forma de recebimento no Supabase:', err);
       this.showToast('Erro ao salvar forma de recebimento no banco de dados.', 'error', err);
+      return false;
     }
   }
 
@@ -1680,7 +1756,7 @@ export class CadastrosPage {
     }
   }
 
-  private async salvarOrigemLead(): Promise<void> {
+  private async salvarOrigemLead(): Promise<boolean> {
     const inputNome = document.getElementById('input-origem-nome') as HTMLInputElement;
     const nomeVal = inputNome?.value || '';
     const iconeVal = this.selectedIconOrigem || '📣';
@@ -1688,7 +1764,7 @@ export class CadastrosPage {
     const validacao = sanitizarOrigemLead(nomeVal, iconeVal, this.origensLead, this.editandoOrigemId || undefined);
     if (!validacao.valido) {
       this.showToast(validacao.erro || 'Erro na validação da origem.', 'error');
-      return;
+      return false;
     }
 
     try {
@@ -1706,7 +1782,7 @@ export class CadastrosPage {
         if (error) {
           if (error.code === '42703' || error.code === '42P01') {
             this.showToast('Banco não migrado. Execute a migration SQL no Supabase.', 'error');
-            return;
+            return false;
           }
           throw error;
         }
@@ -1726,7 +1802,7 @@ export class CadastrosPage {
         if (error) {
           if (error.code === '42703' || error.code === '42P01') {
             this.showToast('Banco não migrado. Execute a migration SQL no Supabase.', 'error');
-            return;
+            return false;
           }
           throw error;
         }
@@ -1735,12 +1811,15 @@ export class CadastrosPage {
 
       this.editandoOrigemId = null;
       this.selectedIconOrigem = '📣';
+      this.formDirty = false;
       await this.loadOrigensLead();
       this.render();
       this.setupEventListeners();
+      return true;
     } catch (err: any) {
       console.error('Erro ao salvar origem de lead:', err);
       this.showToast('Erro ao salvar origem de lead no banco.', 'error', err);
+      return false;
     }
   }
 
@@ -1789,6 +1868,11 @@ export class CadastrosPage {
         .eq('id', origem.id);
 
       if (error) throw error;
+      if (this.editandoOrigemId === origem.id) {
+        this.editandoOrigemId = null;
+        this.selectedIconOrigem = '📣';
+        this.formDirty = false;
+      }
       this.showToast(`Origem "${origem.nome}" excluída com sucesso!`, 'success');
       await this.loadOrigensLead();
       this.render();
@@ -1807,6 +1891,7 @@ export class CadastrosPage {
   }
 
   private cancelarEdicaoOrigem(): void {
+    this.formDirty = false;
     this.editandoOrigemId = null;
     this.selectedIconOrigem = '📣';
     this.render();
@@ -1841,14 +1926,14 @@ export class CadastrosPage {
   /**
    * Envia as alterações ou inserções para o Supabase (Tipos de Produto)
    */
-  private async salvarTipoProduto(): Promise<void> {
+  private async salvarTipoProduto(): Promise<boolean> {
     const nomeVal = (document.getElementById('input-tipo-nome') as HTMLInputElement).value.trim();
     let iconeVal = (document.getElementById('input-tipo-icone') as HTMLInputElement).value.trim();
     const ativoVal = (document.getElementById('check-tipo-ativo') as HTMLInputElement).checked;
 
     if (!nomeVal) {
       this.showToast('Por favor, informe o nome do tipo de produto/serviço.', 'error');
-      return;
+      return false;
     }
 
     if (!iconeVal) {
@@ -1860,19 +1945,19 @@ export class CadastrosPage {
     for (const campo of this.camposAdicionaisEmEdicao) {
       if (!campo.id) {
         this.showToast('Todos os campos adicionais precisam ter um código/ID.', 'error');
-        return;
+        return false;
       }
       if (!campo.label) {
         this.showToast(`O campo com ID "${campo.id}" precisa ter um rótulo/label.`, 'error');
-        return;
+        return false;
       }
       if (idsSet.has(campo.id)) {
         this.showToast(`O ID de campo "${campo.id}" está duplicado. Use identificadores únicos.`, 'error');
-        return;
+        return false;
       }
       if (campo.tipo === 'select' && (!campo.opcoes || campo.opcoes.length === 0)) {
         this.showToast(`O campo do tipo opções "${campo.label}" precisa ter pelo menos uma opção definida.`, 'error');
-        return;
+        return false;
       }
       idsSet.add(campo.id);
     }
@@ -1904,14 +1989,17 @@ export class CadastrosPage {
       }
 
       // Recarregar e resetar
+      this.formDirty = false;
       this.resetForm();
       await this.loadTiposProduto();
       this.render();
       this.setupEventListeners();
+      return true;
 
     } catch (err: any) {
       console.error('Erro ao salvar tipo de produto:', err);
       this.showToast('Falha ao salvar tipo de produto.', 'error', err);
+      return false;
     }
   }
 
@@ -2209,6 +2297,8 @@ export class CadastrosPage {
   private abrirModalNovoTemplate(templateId?: string): void {
     const editando = this.templates.find(t => t.id === templateId);
     
+    this.limparModalDismiss();
+    document.getElementById('editar-meta-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'novo-template-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -2278,9 +2368,9 @@ export class CadastrosPage {
       </div>
     `;
 
+    this.limparModalDismiss();
+    document.getElementById('novo-template-overlay')?.remove();
     document.body.appendChild(overlay);
-
-    // Configurar Drag & Drop e Clique nas variáveis
     const textarea = overlay.querySelector('#input-tem-conteudo') as HTMLTextAreaElement;
     const inputVariaveis = overlay.querySelector('#input-tem-variaveis') as HTMLInputElement;
     const pills = overlay.querySelectorAll('.var-pill');
@@ -2329,28 +2419,30 @@ export class CadastrosPage {
 
     setTimeout(() => {
       overlay.classList.add('opacity-100');
-      document.getElementById('novo-template-card')?.classList.remove('scale-95');
-      document.getElementById('novo-template-card')?.classList.add('scale-100');
+      overlay.querySelector('#novo-template-card')?.classList.remove('scale-95');
+      overlay.querySelector('#novo-template-card')?.classList.add('scale-100');
     }, 10);
 
     const fechar = () => {
+      this.limparModalDismiss();
       overlay.classList.remove('opacity-100');
-      document.getElementById('novo-template-card')?.classList.remove('scale-100');
-      document.getElementById('novo-template-card')?.classList.add('scale-95');
+      overlay.querySelector('#novo-template-card')?.classList.remove('scale-100');
+      overlay.querySelector('#novo-template-card')?.classList.add('scale-95');
       setTimeout(() => overlay.remove(), 300);
     };
+    this.modalDismissCleanup = attachModalDismiss({ overlay, onClose: fechar });
 
-    document.getElementById('btn-tem-cancel')?.addEventListener('click', fechar);
+    overlay.querySelector('#btn-tem-cancel')?.addEventListener('click', fechar);
 
-    const form = document.getElementById('form-novo-template') as HTMLFormElement;
+    const form = overlay.querySelector('#form-novo-template') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
       
-      const submitBtn = document.getElementById('btn-tem-submit') as HTMLButtonElement;
-      const titulo = (document.getElementById('input-tem-titulo') as HTMLInputElement).value;
-      const descricao = (document.getElementById('input-tem-descricao') as HTMLInputElement).value;
-      const conteudo = (document.getElementById('input-tem-conteudo') as HTMLTextAreaElement).value;
-      const variaveisRaw = (document.getElementById('input-tem-variaveis') as HTMLInputElement).value;
+      const submitBtn = overlay.querySelector('#btn-tem-submit') as HTMLButtonElement;
+      const titulo = (overlay.querySelector('#input-tem-titulo') as HTMLInputElement).value;
+      const descricao = (overlay.querySelector('#input-tem-descricao') as HTMLInputElement).value;
+      const conteudo = (overlay.querySelector('#input-tem-conteudo') as HTMLTextAreaElement).value;
+      const variaveisRaw = (overlay.querySelector('#input-tem-variaveis') as HTMLInputElement).value;
       const variaveis = variaveisRaw.split(',').map(v => v.trim()).filter(v => v !== '');
 
       submitBtn.disabled = true;
@@ -2394,6 +2486,8 @@ export class CadastrosPage {
   }
 
   private abrirModalNovaCampanha(): void {
+    this.limparModalDismiss();
+    document.getElementById('editar-meta-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'nova-campanha-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -2479,35 +2573,39 @@ export class CadastrosPage {
       </div>
     `;
 
+    this.limparModalDismiss();
+    document.getElementById('nova-campanha-overlay')?.remove();
     document.body.appendChild(overlay);
 
     setTimeout(() => {
       overlay.classList.add('opacity-100');
-      document.getElementById('nova-campanha-card')?.classList.remove('scale-95');
-      document.getElementById('nova-campanha-card')?.classList.add('scale-100');
+      overlay.querySelector('#nova-campanha-card')?.classList.remove('scale-95');
+      overlay.querySelector('#nova-campanha-card')?.classList.add('scale-100');
     }, 10);
 
     const fechar = () => {
+      this.limparModalDismiss();
       overlay.classList.remove('opacity-100');
-      document.getElementById('nova-campanha-card')?.classList.remove('scale-100');
-      document.getElementById('nova-campanha-card')?.classList.add('scale-95');
+      overlay.querySelector('#nova-campanha-card')?.classList.remove('scale-100');
+      overlay.querySelector('#nova-campanha-card')?.classList.add('scale-95');
       setTimeout(() => overlay.remove(), 300);
     };
+    this.modalDismissCleanup = attachModalDismiss({ overlay, onClose: fechar });
 
-    document.getElementById('btn-cam-cancel')?.addEventListener('click', fechar);
+    overlay.querySelector('#btn-cam-cancel')?.addEventListener('click', fechar);
 
-    const form = document.getElementById('form-nova-campanha') as HTMLFormElement;
+    const form = overlay.querySelector('#form-nova-campanha') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
       
-      const submitBtn = document.getElementById('btn-cam-submit') as HTMLButtonElement;
-      const titulo = (document.getElementById('input-cam-titulo') as HTMLInputElement).value;
-      const descricao = (document.getElementById('input-cam-descricao') as HTMLInputElement).value;
-      const data_inicio = (document.getElementById('input-cam-inicio') as HTMLInputElement).value;
-      const data_fim = (document.getElementById('input-cam-fim') as HTMLInputElement).value;
-      const tipo_meta = (document.getElementById('select-cam-tipo') as HTMLSelectElement).value;
-      const meta_quantidade = Number((document.getElementById('input-cam-quantidade') as HTMLInputElement).value);
-      const badge_key = (document.getElementById('select-cam-badge') as HTMLSelectElement).value;
+      const submitBtn = overlay.querySelector('#btn-cam-submit') as HTMLButtonElement;
+      const titulo = (overlay.querySelector('#input-cam-titulo') as HTMLInputElement).value;
+      const descricao = (overlay.querySelector('#input-cam-descricao') as HTMLInputElement).value;
+      const data_inicio = (overlay.querySelector('#input-cam-inicio') as HTMLInputElement).value;
+      const data_fim = (overlay.querySelector('#input-cam-fim') as HTMLInputElement).value;
+      const tipo_meta = (overlay.querySelector('#select-cam-tipo') as HTMLSelectElement).value;
+      const meta_quantidade = Number((overlay.querySelector('#input-cam-quantidade') as HTMLInputElement).value);
+      const badge_key = (overlay.querySelector('#select-cam-badge') as HTMLSelectElement).value;
 
       submitBtn.disabled = true;
       submitBtn.textContent = 'Criando...';
@@ -2571,6 +2669,8 @@ export class CadastrosPage {
    * Abre o Modal Interativo de Edição de Campanha
    */
   private abrirModalEditarCampanha(cam: any): void {
+    this.limparModalDismiss();
+    document.getElementById('editar-meta-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'editar-campanha-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -2655,35 +2755,39 @@ export class CadastrosPage {
       </div>
     `;
 
+    this.limparModalDismiss();
+    document.getElementById('editar-campanha-overlay')?.remove();
     document.body.appendChild(overlay);
 
     setTimeout(() => {
       overlay.classList.add('opacity-100');
-      document.getElementById('editar-campanha-card')?.classList.remove('scale-95');
-      document.getElementById('editar-campanha-card')?.classList.add('scale-100');
+      overlay.querySelector('#editar-campanha-card')?.classList.remove('scale-95');
+      overlay.querySelector('#editar-campanha-card')?.classList.add('scale-100');
     }, 10);
 
     const fechar = () => {
+      this.limparModalDismiss();
       overlay.classList.remove('opacity-100');
-      document.getElementById('editar-campanha-card')?.classList.remove('scale-100');
-      document.getElementById('editar-campanha-card')?.classList.add('scale-95');
+      overlay.querySelector('#editar-campanha-card')?.classList.remove('scale-100');
+      overlay.querySelector('#editar-campanha-card')?.classList.add('scale-95');
       setTimeout(() => overlay.remove(), 300);
     };
+    this.modalDismissCleanup = attachModalDismiss({ overlay, onClose: fechar });
 
-    document.getElementById('btn-edit-cam-cancel')?.addEventListener('click', fechar);
+    overlay.querySelector('#btn-edit-cam-cancel')?.addEventListener('click', fechar);
 
-    const form = document.getElementById('form-editar-campanha') as HTMLFormElement;
+    const form = overlay.querySelector('#form-editar-campanha') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
       
-      const submitBtn = document.getElementById('btn-edit-cam-submit') as HTMLButtonElement;
-      const titulo = (document.getElementById('input-edit-cam-titulo') as HTMLInputElement).value;
-      const descricao = (document.getElementById('input-edit-cam-descricao') as HTMLInputElement).value;
-      const data_inicio = (document.getElementById('input-edit-cam-inicio') as HTMLInputElement).value;
-      const data_fim = (document.getElementById('input-edit-cam-fim') as HTMLInputElement).value;
-      const tipo_meta = (document.getElementById('select-edit-cam-tipo') as HTMLSelectElement).value;
-      const meta_quantidade = Number((document.getElementById('input-edit-cam-quantidade') as HTMLInputElement).value);
-      const badge_key = (document.getElementById('select-edit-cam-badge') as HTMLSelectElement).value;
+      const submitBtn = overlay.querySelector('#btn-edit-cam-submit') as HTMLButtonElement;
+      const titulo = (overlay.querySelector('#input-edit-cam-titulo') as HTMLInputElement).value;
+      const descricao = (overlay.querySelector('#input-edit-cam-descricao') as HTMLInputElement).value;
+      const data_inicio = (overlay.querySelector('#input-edit-cam-inicio') as HTMLInputElement).value;
+      const data_fim = (overlay.querySelector('#input-edit-cam-fim') as HTMLInputElement).value;
+      const tipo_meta = (overlay.querySelector('#select-edit-cam-tipo') as HTMLSelectElement).value;
+      const meta_quantidade = Number((overlay.querySelector('#input-edit-cam-quantidade') as HTMLInputElement).value);
+      const badge_key = (overlay.querySelector('#select-edit-cam-badge') as HTMLSelectElement).value;
 
       submitBtn.disabled = true;
       submitBtn.textContent = 'Salvando...';
@@ -2700,6 +2804,7 @@ export class CadastrosPage {
             meta_quantidade,
             badge_key
           })
+          .eq('id', cam.id);
         if (error) throw error;
 
         // Notificar a equipe sobre a atualização da campanha
@@ -2743,6 +2848,8 @@ export class CadastrosPage {
       attachCurrencyMask(inputEl);
     };
 
+    this.limparModalDismiss();
+    document.getElementById('editar-meta-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'nova-meta-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -2849,6 +2956,8 @@ export class CadastrosPage {
       </div>
     `;
 
+    this.limparModalDismiss();
+    document.getElementById('nova-meta-overlay')?.remove();
     document.body.appendChild(overlay);
 
     // Aplicar máscaras
@@ -2857,14 +2966,14 @@ export class CadastrosPage {
 
     setTimeout(() => {
       overlay.classList.add('opacity-100');
-      document.getElementById('nova-meta-card')?.classList.remove('scale-95');
-      document.getElementById('nova-meta-card')?.classList.add('scale-100');
+      overlay.querySelector('#nova-meta-card')?.classList.remove('scale-95');
+      overlay.querySelector('#nova-meta-card')?.classList.add('scale-100');
     }, 10);
 
     // Toggle meta loja
     overlay.querySelector('#input-meta-loja')?.addEventListener('change', (e) => {
       const active = (e.target as HTMLInputElement).checked;
-      const wrap = document.getElementById('wrapper-meta-loja');
+      const wrap = overlay.querySelector('#wrapper-meta-loja');
       if (active) {
         wrap?.classList.remove('hidden');
       } else {
@@ -2875,7 +2984,7 @@ export class CadastrosPage {
     // Add Faixa click
     overlay.querySelector('#btn-add-faixa')?.addEventListener('click', () => {
 
-      const container = document.getElementById('container-faixas-premios');
+      const container = overlay.querySelector('#container-faixas-premios');
       if (!container) return;
 
       const row = document.createElement('div');
@@ -2910,26 +3019,30 @@ export class CadastrosPage {
       (e.target as HTMLElement).closest('.target-faixa-row')?.remove();
     });
 
-    document.getElementById('btn-meta-cancel')?.addEventListener('click', () => this.fecharModalNovaMeta());
+    this.modalDismissCleanup = attachModalDismiss({
+      overlay,
+      onClose: () => this.fecharModalNovaMeta()
+    });
+    overlay.querySelector('#btn-meta-cancel')?.addEventListener('click', () => this.fecharModalNovaMeta());
 
-    const form = document.getElementById('form-nova-meta') as HTMLFormElement;
+    const form = overlay.querySelector('#form-nova-meta') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      const submitBtn = document.getElementById('btn-meta-submit') as HTMLButtonElement;
-      const nome = (document.getElementById('input-meta-nome') as HTMLInputElement).value;
-      const dataInicioRaw = (document.getElementById('input-meta-inicio') as HTMLInputElement).value.trim();
-      const dataFimRaw = (document.getElementById('input-meta-fim') as HTMLInputElement).value.trim();
+      const submitBtn = overlay.querySelector('#btn-meta-submit') as HTMLButtonElement;
+      const nome = (overlay.querySelector('#input-meta-nome') as HTMLInputElement).value;
+      const dataInicioRaw = (overlay.querySelector('#input-meta-inicio') as HTMLInputElement).value.trim();
+      const dataFimRaw = (overlay.querySelector('#input-meta-fim') as HTMLInputElement).value.trim();
       const dataInicio = formatBrDateToIso(dataInicioRaw) || dataInicioRaw;
       const dataFim = formatBrDateToIso(dataFimRaw) || dataFimRaw;
-      const tipoCalculo = (document.getElementById('select-meta-calculo') as HTMLSelectElement).value as 'bruto' | 'lucro';
-      const isCampanha = (document.getElementById('input-meta-campanha') as HTMLInputElement).checked;
-      const isMetaLoja = (document.getElementById('input-meta-loja') as HTMLInputElement).checked;
-      const valorMetaLojaRaw = (document.getElementById('input-meta-valor-loja') as HTMLInputElement).value;
+      const tipoCalculo = (overlay.querySelector('#select-meta-calculo') as HTMLSelectElement).value as 'bruto' | 'lucro';
+      const isCampanha = (overlay.querySelector('#input-meta-campanha') as HTMLInputElement).checked;
+      const isMetaLoja = (overlay.querySelector('#input-meta-loja') as HTMLInputElement).checked;
+      const valorMetaLojaRaw = (overlay.querySelector('#input-meta-valor-loja') as HTMLInputElement).value;
       const valorMetaLoja = isMetaLoja ? (parseBrFloat(valorMetaLojaRaw) || 0) : 0;
 
       const faixas: any[] = [];
-      const rows = document.querySelectorAll('.target-faixa-row');
+      const rows = overlay.querySelectorAll('.target-faixa-row');
       rows.forEach(row => {
         const fNome = (row.querySelector('.input-faixa-nome') as HTMLInputElement).value;
         const fValorRaw = (row.querySelector('.input-faixa-valor') as HTMLInputElement).value;
@@ -2986,6 +3099,8 @@ export class CadastrosPage {
   }
 
   private fecharModalNovaMeta(): void {
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
     const overlay = document.getElementById('nova-meta-overlay');
     if (!overlay) return;
     document.getElementById('nova-meta-card')?.classList.remove('scale-100');
@@ -3008,6 +3123,8 @@ export class CadastrosPage {
       attachCurrencyMask(inputEl);
     };
 
+    this.limparModalDismiss();
+    document.getElementById('editar-meta-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'editar-meta-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -3182,26 +3299,30 @@ export class CadastrosPage {
       });
     });
 
-    document.getElementById('btn-meta-cancel')?.addEventListener('click', () => this.fecharModalEditarMeta());
+    this.modalDismissCleanup = attachModalDismiss({
+      overlay,
+      onClose: () => this.fecharModalEditarMeta()
+    });
+    overlay.querySelector('#btn-meta-cancel')?.addEventListener('click', () => this.fecharModalEditarMeta());
 
-    const form = document.getElementById('form-editar-meta') as HTMLFormElement;
+    const form = overlay.querySelector('#form-editar-meta') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      const submitBtn = document.getElementById('btn-meta-submit') as HTMLButtonElement;
-      const nome = (document.getElementById('input-meta-nome') as HTMLInputElement).value;
-      const dataInicioRaw = (document.getElementById('input-meta-inicio') as HTMLInputElement).value.trim();
-      const dataFimRaw = (document.getElementById('input-meta-fim') as HTMLInputElement).value.trim();
+      const submitBtn = overlay.querySelector('#btn-meta-submit') as HTMLButtonElement;
+      const nome = (overlay.querySelector('#input-meta-nome') as HTMLInputElement).value;
+      const dataInicioRaw = (overlay.querySelector('#input-meta-inicio') as HTMLInputElement).value.trim();
+      const dataFimRaw = (overlay.querySelector('#input-meta-fim') as HTMLInputElement).value.trim();
       const dataInicio = formatBrDateToIso(dataInicioRaw) || dataInicioRaw;
       const dataFim = formatBrDateToIso(dataFimRaw) || dataFimRaw;
-      const tipoCalculo = (document.getElementById('select-meta-calculo') as HTMLSelectElement).value as 'bruto' | 'lucro';
-      const isCampanha = (document.getElementById('input-meta-campanha') as HTMLInputElement).checked;
-      const isMetaLoja = (document.getElementById('input-meta-loja') as HTMLInputElement).checked;
-      const valorMetaLojaRaw = (document.getElementById('input-meta-valor-loja') as HTMLInputElement).value;
+      const tipoCalculo = (overlay.querySelector('#select-meta-calculo') as HTMLSelectElement).value as 'bruto' | 'lucro';
+      const isCampanha = (overlay.querySelector('#input-meta-campanha') as HTMLInputElement).checked;
+      const isMetaLoja = (overlay.querySelector('#input-meta-loja') as HTMLInputElement).checked;
+      const valorMetaLojaRaw = (overlay.querySelector('#input-meta-valor-loja') as HTMLInputElement).value;
       const valorMetaLoja = isMetaLoja ? (parseBrFloat(valorMetaLojaRaw) || 0) : 0;
 
       const faixas: any[] = [];
-      const rows = document.querySelectorAll('.target-faixa-row');
+      const rows = overlay.querySelectorAll('.target-faixa-row');
       rows.forEach(row => {
         const fNome = (row.querySelector('.input-faixa-nome') as HTMLInputElement).value;
         const fValorRaw = (row.querySelector('.input-faixa-valor') as HTMLInputElement).value;
@@ -3258,6 +3379,8 @@ export class CadastrosPage {
   }
 
   private fecharModalEditarMeta(): void {
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
     const overlay = document.getElementById('editar-meta-overlay');
     if (!overlay) return;
     document.getElementById('editar-meta-card')?.classList.remove('scale-100');

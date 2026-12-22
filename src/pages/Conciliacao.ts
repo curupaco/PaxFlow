@@ -417,6 +417,7 @@ export class ConciliacaoPage {
               </button>
             </div>
 
+            ${this.activeTab !== 'fechamentos' ? `
             <div class="flex flex-wrap items-center gap-2">
               <select id="select-filtro-periodo" class="h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
                 <option value="mes_atual" ${this.filtroPeriodo === 'mes_atual' ? 'selected' : ''}>Mês Atual</option>
@@ -446,7 +447,7 @@ export class ConciliacaoPage {
                   <option value="conciliadas" ${this.filtroStatusVenda === 'conciliadas' ? 'selected' : ''}>100% Conciliadas</option>
                   <option value="excedentes" ${this.filtroStatusVenda === 'excedentes' ? 'selected' : ''}>Com Excedente</option>
                 </select>
-              ` : `
+              ` : this.activeTab !== 'saidas' ? `
                 <select id="select-filtro-origem-tipo" class="h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
                   <option value="todos" ${this.filtroOrigemTipo === 'todos' ? 'selected' : ''}>Todas as Origens</option>
                   <option value="cliente_direto" ${this.filtroOrigemTipo === 'cliente_direto' ? 'selected' : ''}>👤 Cliente PIX/TED</option>
@@ -455,16 +456,17 @@ export class ConciliacaoPage {
                   <option value="transferencia_interna" ${this.filtroOrigemTipo === 'transferencia_interna' ? 'selected' : ''}>🔄 Transferência Interna</option>
                   <option value="outros" ${this.filtroOrigemTipo === 'outros' ? 'selected' : ''}>🏷️ Outros</option>
                 </select>
-              `}
+              ` : ''}
 
               <div class="relative">
                 <input type="text" id="input-busca-conciliacao" value="${escapeHtml(this.filtroBusca)}" placeholder="Filtrar por texto, VIA, cliente ou valor..." class="h-[42px] pl-8 pr-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-100 w-52 sm:w-64" />
                 <span class="absolute left-2.5 top-3.5 text-slate-400 text-xs">🔍</span>
               </div>
             </div>
+            ` : ''}
           </div>
 
-          <div id="conciliacao-tabela-wrapper" class="overflow-x-auto overflow-y-auto max-h-[640px] custom-scrollbar scroll-indicator-fade relative">
+          <div id="conciliacao-tabela-wrapper" class="overflow-x-auto overflow-y-auto max-h-[calc(100vh-280px)] custom-scrollbar scroll-indicator-fade relative">
             ${this.renderTabelaPorAba()}
           </div>
         </div>
@@ -500,7 +502,7 @@ export class ConciliacaoPage {
     `;
   }
 
-  private filtrarTransacoes(lista: ExtratoTransacao[]): ExtratoTransacao[] {
+  private filtrarTransacoes(lista: ExtratoTransacao[], ignorarOrigem: boolean = false): ExtratoTransacao[] {
     const termo = this.filtroBusca.toLowerCase().trim();
     return lista.filter(t => {
       if (this.filtroBanco !== 'todos') {
@@ -517,7 +519,7 @@ export class ConciliacaoPage {
           return false;
         }
       }
-      if (this.filtroOrigemTipo !== 'todos' && t.origem_tipo !== this.filtroOrigemTipo) return false;
+      if (!ignorarOrigem && this.filtroOrigemTipo !== 'todos' && t.origem_tipo !== this.filtroOrigemTipo) return false;
       if (!termo) return true;
       return (
         t.descricao.toLowerCase().includes(termo) ||
@@ -775,7 +777,7 @@ export class ConciliacaoPage {
     }
 
     if (this.activeTab === 'saidas') {
-      const lista = this.filtrarTransacoes(this.getSaidasDebito());
+      const lista = this.filtrarTransacoes(this.getSaidasDebito(), true);
       if (lista.length === 0) {
         return `<div class="p-12 text-center text-xs text-slate-400">Nenhuma saída (débito) encontrada nos extratos importados.</div>`;
       }

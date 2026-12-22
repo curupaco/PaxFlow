@@ -1,11 +1,13 @@
 import { supabase, getSessaoAtual } from '../services/supabase';import { AnexosService } from '../services/anexosService';
 import { UploadAnexoModal } from '../components/common/UploadAnexoModal';import { Cliente, ClientePassaporte, PerfilConsultor } from '../types';
-import { showCustomConfirm, showCustomPrompt } from '../services/dialog';
+import { showCustomConfirm, showCustomPrompt, showCustomAlert, showPaxFlowToast } from '../services/dialog';
+import { withButtonLoading } from '../utils/modalHelper';
 import { ClienteSearchService } from '../services/clienteSearchService';
 
 import { registrarXp } from '../services/gamification';
 import { SendTemplateMessageModal } from '../components/dashboard/SendTemplateMessageModal';
 import { renderHelpIcon } from '../utils/helpHelper';
+import { escapeHtml } from '../utils/textHelper';
 import {
   renderPhoneInputHTML,
   renderEmailInputHTML,
@@ -35,6 +37,7 @@ export class ClientesPage {
   private carregandoUpload: boolean = false;
   private buscaTermo: string = '';
   private mobileDetailOpen: boolean = false;
+  private formDirty: boolean = false;
   private fichaTabAtiva: 'cadastro' | 'timeline' = 'cadastro';
   private timelineCarregando: boolean = false;
   private timelineEventos: TimelineEvent[] = [];
@@ -49,6 +52,7 @@ export class ClientesPage {
   private limitePagina: number = 30;
   private hasMore: boolean = true;
   private carregandoMais: boolean = false;
+  private loadSeq: number = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -89,6 +93,10 @@ export class ClientesPage {
    * Limpa ouvintes de eventos globais ao desmontar a página
    */
   public destroy(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
     this.activeCleanups.forEach(fn => {
       try { fn(); } catch (e) { console.error('Erro ao executar cleanup:', e); }
     });
@@ -101,11 +109,12 @@ export class ClientesPage {
    * Busca os clientes no Supabase com paginação infinita e busca no servidor
    */
   private async loadClientes(isIncremental: boolean = false): Promise<void> {
-    if (this.carregandoMais) return;
+    if (isIncremental && this.carregandoMais) return;
     if (!isIncremental) {
       this.paginaAtual = 0;
       this.hasMore = true;
     }
+    const seq = ++this.loadSeq;
     this.carregandoMais = true;
     try {
       // 1. Carrega clientes com reembolsos pendentes para exibição de badge e filtro especializado
@@ -202,6 +211,8 @@ export class ClientesPage {
         updatedAt: d.updated_at
       }));
 
+      if (seq !== this.loadSeq) return;
+
       if (isIncremental) {
         this.clientes = [...this.clientes, ...mapped];
       } else {
@@ -210,10 +221,13 @@ export class ClientesPage {
 
       this.hasMore = this.clientes.length < (count || 0);
     } catch (err: any) {
+      if (seq !== this.loadSeq) return;
       console.error('Erro ao carregar lista de clientes:', err.message);
       if (!isIncremental) this.clientes = [];
     } finally {
-      this.carregandoMais = false;
+      if (seq === this.loadSeq) {
+        this.carregandoMais = false;
+      }
     }
   }
 
@@ -257,14 +271,31 @@ export class ClientesPage {
   /**
    * Associa os eventos gerais da tela (como busca e seleção de novo cliente)
    */
+  private searchDebounceTimer: any = null;
+
   private setupGlobalEventListeners(): void {
+    // Botão limpar busca na barra de pesquisa
+    document.getElementById('btn-limpar-busca-cliente')?.addEventListener('click', async () => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
+      this.buscaTermo = '';
+      const inp = document.getElementById('input-busca-cliente') as HTMLInputElement | null;
+      if (inp) inp.value = '';
+      await this.loadClientes(false);
+      this.filtrarERenderizarLista();
+      document.getElementById('btn-limpar-busca-cliente')?.classList.add('hidden');
+    });
+
     // Input de busca com debounce
     const searchInput = document.getElementById('input-busca-cliente') as HTMLInputElement;
-    let debounceTimer: any;
     searchInput?.addEventListener('input', (e) => {
       this.buscaTermo = (e.target as HTMLInputElement).value;
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
+      const clearBtn = document.getElementById('btn-limpar-busca-cliente');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !this.buscaTermo.trim());
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = setTimeout(async () => {
         await this.loadClientes(false);
         this.filtrarERenderizarLista();
       }, 300);
@@ -284,8 +315,30 @@ export class ClientesPage {
     });
 
     // Botão de novo cliente
-    document.getElementById('btn-novo-cliente')?.addEventListener('click', () => {
+    document.getElementById('btn-novo-cliente')?.addEventListener('click', async () => {
+      if (this.formDirty) {
+        const ok = await showCustomConfirm('Existem alterações não salvas na ficha atual. Deseja descartá-las e cadastrar um novo cliente?', 'Descartar Alterações');
+        if (!ok) return;
+      }
       this.selecionarCliente(null);
+    });
+
+    const onGlobalSearchSubmit = async (e: any) => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
+      const termo = String(e.detail?.termo || '').trim();
+      this.buscaTermo = termo;
+      const inp = document.getElementById('input-busca-cliente') as HTMLInputElement | null;
+      if (inp) inp.value = termo;
+      document.getElementById('btn-limpar-busca-cliente')?.classList.toggle('hidden', !termo);
+      await this.loadClientes(false);
+      this.filtrarERenderizarLista();
+    };
+    window.addEventListener('paxflow-global-search-submit', onGlobalSearchSubmit);
+    this.activeCleanups.push(() => {
+      window.removeEventListener('paxflow-global-search-submit', onGlobalSearchSubmit);
     });
 
 
@@ -299,10 +352,27 @@ export class ClientesPage {
 
     if (filtrados.length === 0) {
       listaEl.innerHTML = `
-        <div class="p-6 text-center text-slate-400 text-xs font-semibold">
-          Nenhum cliente correspondente.
+        <div class="p-6 text-center text-slate-400 text-xs font-semibold space-y-3">
+          <p>Nenhum cliente correspondente${this.buscaTermo ? ` para "${escapeHtml(this.buscaTermo)}"` : ''}.</p>
+          ${this.buscaTermo ? `
+            <button id="btn-empty-limpar-busca-cliente" type="button" class="h-[36px] px-3.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 font-extrabold text-[11px] uppercase tracking-wider rounded-xl border border-indigo-200 dark:border-indigo-800 transition cursor-pointer">
+              Limpar busca
+            </button>
+          ` : ''}
         </div>
       `;
+      document.getElementById('btn-empty-limpar-busca-cliente')?.addEventListener('click', async () => {
+        if (this.searchDebounceTimer) {
+          clearTimeout(this.searchDebounceTimer);
+          this.searchDebounceTimer = null;
+        }
+        this.buscaTermo = '';
+        const inp = document.getElementById('input-busca-cliente') as HTMLInputElement | null;
+        if (inp) inp.value = '';
+        document.getElementById('btn-limpar-busca-cliente')?.classList.add('hidden');
+        await this.loadClientes(false);
+        this.filtrarERenderizarLista();
+      });
       this.renderBulkActionBar();
       return;
     }
@@ -363,7 +433,11 @@ export class ClientesPage {
 
     // Adiciona o ouvinte em cada botão da lista
     listaEl.querySelectorAll('button[data-cliente-id]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
+        if (this.formDirty) {
+          const ok = await showCustomConfirm('Existem alterações não salvas na ficha atual. Deseja descartá-las e abrir outro cliente?', 'Descartar Alterações');
+          if (!ok) return;
+        }
         const id = btn.getAttribute('data-cliente-id');
         const selected = this.clientes.find(c => c.id === id) || null;
         this.selecionarCliente(selected);
@@ -462,6 +536,7 @@ export class ClientesPage {
    * Atualiza a ficha de detalhes do cliente selecionado (ou abre formulário limpo para cadastro)
    */
   private selecionarCliente(cliente: Cliente | null, openMobile: boolean = true): void {
+    this.formDirty = false;
     if (!cliente || !this.clienteSelecionado || cliente.id !== this.clienteSelecionado.id) {
       this.fichaTabAtiva = 'cadastro';
     }
@@ -485,7 +560,10 @@ export class ClientesPage {
       };
       this.passaportesEdicao = [{ nome: '', numero: '', validade: '' }];
     } else {
-      this.clienteSelecionado = cliente;
+      this.clienteSelecionado = {
+        ...cliente,
+        passaportes: Array.isArray(cliente.passaportes) ? cliente.passaportes.map(p => ({ ...p })) : undefined
+      };
       if (cliente.passaportes && Array.isArray(cliente.passaportes) && cliente.passaportes.length > 0) {
         this.passaportesEdicao = cliente.passaportes.map(p => ({ ...p }));
       } else if (cliente.passaporteNumero) {
@@ -622,6 +700,7 @@ export class ClientesPage {
     btnAdd?.addEventListener('click', () => {
       this.syncPassaportesFromInputs();
       this.passaportesEdicao.push({ nome: '', numero: '', validade: '' });
+      this.formDirty = true;
       this.refreshPassaportesCards();
     });
 
@@ -633,6 +712,7 @@ export class ClientesPage {
         if (!isNaN(idx) && idx > 0) {
           this.syncPassaportesFromInputs();
           this.passaportesEdicao.splice(idx, 1);
+          this.formDirty = true;
           this.refreshPassaportesCards();
         }
       });
@@ -693,6 +773,9 @@ export class ClientesPage {
     // Configura ouvintes de passaportes da família
     this.setupPassaportesEventListeners();
 
+    form?.addEventListener('input', () => { this.formDirty = true; });
+    form?.addEventListener('change', () => { this.formDirty = true; });
+
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
 
@@ -700,6 +783,9 @@ export class ClientesPage {
         this.showToast('Por favor, preencha todos os campos obrigatórios com valores válidos.', 'error');
         return;
       }
+
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Salvando...', async () => {
 
       this.syncPassaportesFromInputs();
 
@@ -854,11 +940,13 @@ export class ClientesPage {
           }
         }
 
+        this.formDirty = false;
         this.selecionarCliente(recemCriado);
       } catch (err: any) {
         console.error('Erro ao salvar cliente:', err);
         this.showToast('Erro ao salvar ficha do cliente.', 'error', err);
       }
+      });
     });
 
     // Configuração de Drag & Drop e Upload para Documentos
@@ -1382,7 +1470,7 @@ export class ClientesPage {
                   </div>
                 ` : ''}
                 ${!isNew && this.clientesComReembolsoPendente.has(c.id) ? `
-                  <a href="#/reembolsos" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 hover:brightness-95 transition" title="Clique para ver os reembolsos no módulo financeiro">
+                  <a href="#reembolsos" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 hover:brightness-95 transition" title="Clique para ver os reembolsos no módulo financeiro">
                     <span>💸</span>
                     <span>Reembolso Aberto</span>
                   </a>
@@ -1597,7 +1685,7 @@ export class ClientesPage {
 
         if (nomeEl) this.clienteSelecionado.nome = nomeEl.value;
         if (emailEl) this.clienteSelecionado.email = emailEl.value;
-        if (telEl) this.clienteSelecionado.telefone = telEl.value;
+        if (telEl) this.clienteSelecionado.telefone = getFormattedPhoneToDb('input-telefone');
         if (docEl) this.clienteSelecionado.documento = docEl.value;
         if (nascEl) this.clienteSelecionado.dataNascimento = nascEl.value;
         if (endEl) this.clienteSelecionado.endereco = endEl.value;
@@ -1780,7 +1868,7 @@ export class ClientesPage {
       if (error) {
         // Se der erro de foreign key constraint
         if (error.code === '23503') {
-          await showCustomConfirm(
+          await showCustomAlert(
             'Não é possível excluir o cliente pois existem viagens ou orçamentos associados a ele. Remova os vínculos primeiro.',
             'Erro de Exclusão'
           );
@@ -1793,7 +1881,6 @@ export class ClientesPage {
       this.clienteSelecionado = null;
       await this.loadClientes();
       this.render();
-      this.setupGlobalEventListeners();
     } catch (err: any) {
       console.error('Erro ao excluir cliente:', err);
       this.showToast('Erro ao excluir cliente.', 'error', err);
@@ -1804,36 +1891,7 @@ export class ClientesPage {
    * Exibe mensagens flutuantes (Toasts)
    */
   private showToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
-    let finalMessage = message;
-    if (err) {
-      const translator = (window as any).traduzirErro;
-      const translated = translator ? translator(err) : (err.message || err);
-      if (translated && !message.includes(translated)) {
-        finalMessage = `${message} Detalhes: ${translated}`;
-      }
-    }
-    const translatedMessage = (window as any).traduzirErro ? (window as any).traduzirErro(finalMessage) : finalMessage;
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-      document.body.appendChild(toast);
-    }
-
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
-    }`;
-    toast.innerHTML = `${isSuccess ? '✅' : '❌'} ${translatedMessage}`;
-
-    const duration = isSuccess ? 3500 : 5500;
-    setTimeout(() => {
-      if (toast) {
-        toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
-      }
-    }, duration);
+    showPaxFlowToast(message, type, err);
   }
 
   /**
@@ -1876,7 +1934,8 @@ export class ClientesPage {
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                   </svg>
                 </div>
-                <input id="input-busca-cliente" type="text" value="${this.buscaTermo || ''}" placeholder="Nome, email ou CPF/RG..." class="h-[42px] w-full pl-10 pr-4 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-medium text-xs rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" />
+                <input id="input-busca-cliente" type="text" value="${escapeHtml(this.buscaTermo || '')}" placeholder="Nome, email ou CPF/RG..." class="h-[42px] w-full pl-10 pr-9 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-medium text-xs rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" />
+                <button id="btn-limpar-busca-cliente" type="button" title="Limpar busca" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-rose-500 font-black text-xs cursor-pointer ${this.buscaTermo?.trim() ? '' : 'hidden'}">✕</button>
               </div>
             </div>
 

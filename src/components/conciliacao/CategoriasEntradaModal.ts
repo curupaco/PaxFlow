@@ -2,14 +2,20 @@ import { ConciliacaoService } from '../../services/conciliacaoService';
 import { FinCategoriaEntradaConciliacao } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
 import { escapeHtml } from '../../utils/textHelper';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 export class CategoriasEntradaModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static categorias: FinCategoriaEntradaConciliacao[] = [];
   private static onAlteradoCallback: (() => void) | null = null;
 
   public static async abrir(onAlterado?: () => void): Promise<void> {
     this.onAlteradoCallback = onAlterado || null;
+
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-categorias-entrada-overlay')?.remove();
 
     this.overlay = document.createElement('div');
     this.overlay.id = 'modal-categorias-entrada-overlay';
@@ -64,6 +70,14 @@ export class CategoriasEntradaModal {
     `;
 
     document.body.appendChild(this.overlay);
+    this.modalDismissCleanup = attachModalDismiss({
+      overlay: this.overlay,
+      onClose: () => this.fechar(),
+      hasUnsavedChanges: () => {
+        const nome = (document.getElementById('input-nova-cat-nome') as HTMLInputElement | null)?.value?.trim();
+        return Boolean(nome);
+      }
+    });
     requestAnimationFrame(() => {
       this.overlay?.classList.remove('opacity-0');
       document.getElementById('modal-categorias-entrada-card')?.classList.remove('scale-95');
@@ -152,12 +166,15 @@ export class CategoriasEntradaModal {
   }
 
   public static fechar(): void {
-    if (this.overlay) {
-      this.overlay.classList.add('opacity-0');
-      document.getElementById('modal-categorias-entrada-card')?.classList.add('scale-95');
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    const el = this.overlay;
+    this.overlay = null;
+    if (el) {
+      el.classList.add('opacity-0');
+      el.querySelector('#modal-categorias-entrada-card')?.classList.add('scale-95');
       setTimeout(() => {
-        this.overlay?.remove();
-        this.overlay = null;
+        el.remove();
       }, 250);
     }
   }

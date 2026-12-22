@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '../../services/supabase';
+import { attachModalDismiss, withButtonLoading } from '../../utils/modalHelper';
 import { formatStatusTratativa, prepareReembolsoStatusPayload } from '../../controllers/reembolsosController';
 import { renderCurrencyInputHTML, parseDoubleBr, formatCurrencyValue, setupFormValidation } from '../../utils/masks';
 
@@ -17,10 +18,13 @@ export interface EditarReembolsoModalOptions {
 
 export class EditarReembolsoModal {
   private static modalId = 'modal-editar-valores-reembolso';
+  private static cleanupDismiss: (() => void) | null = null;
 
   public static abrir(options: EditarReembolsoModalOptions): void {
     const { reembolso: r, showToast, onSucesso } = options;
 
+    this.cleanupDismiss?.();
+    this.cleanupDismiss = null;
     document.getElementById(this.modalId)?.remove();
 
     const idFormatado = r.codigo_ref || r.codigoRef || `#RMB-${r.id.slice(0, 6).toUpperCase()}`;
@@ -122,51 +126,84 @@ export class EditarReembolsoModal {
       { id: 'modal-input-valor-utilizado-pax', type: 'currency' }
     ]);
 
-    const fechar = () => modalEl.remove();
+    const fechar = () => {
+      this.cleanupDismiss?.();
+      this.cleanupDismiss = null;
+      modalEl.remove();
+    };
+    const valorProdutoStr = formatCurrencyValue(valorProdutoAtual);
+    const valorSolStr = formatCurrencyValue(valorSolicitadoAtual);
+    const valorAprovStr = formatCurrencyValue(valorAprovadoAtual);
+    const valorUtilStr = formatCurrencyValue(valorUtilizadoPaxAtual);
+    const obsInicial = (r.observacoes || '').trim();
+
+    this.cleanupDismiss = attachModalDismiss({
+      overlay: modalEl,
+      onClose: fechar,
+      hasUnsavedChanges: () => {
+        const st = (document.getElementById('modal-input-status-tratativa') as HTMLSelectElement | null)?.value;
+        const vp = (document.getElementById('modal-input-valor-produto') as HTMLInputElement | null)?.value;
+        const vs = (document.getElementById('modal-input-valor-solicitado') as HTMLInputElement | null)?.value;
+        const va = (document.getElementById('modal-input-valor-aprovado') as HTMLInputElement | null)?.value;
+        const vu = (document.getElementById('modal-input-valor-utilizado-pax') as HTMLInputElement | null)?.value;
+        const ob = ((document.getElementById('modal-input-obs') as HTMLTextAreaElement | null)?.value || '').trim();
+        return (
+          st !== tratativaAtual ||
+          vp !== valorProdutoStr ||
+          vs !== valorSolStr ||
+          va !== valorAprovStr ||
+          vu !== valorUtilStr ||
+          ob !== obsInicial
+        );
+      }
+    });
     document.getElementById('btn-fechar-modal-valores')?.addEventListener('click', fechar);
     document.getElementById('btn-cancelar-modal-valores')?.addEventListener('click', fechar);
 
     const form = document.getElementById('form-editar-valores-reembolso') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btnSubmit = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
 
-      const novoStatusTratativa = (document.getElementById('modal-input-status-tratativa') as HTMLSelectElement).value;
-      const novoValorProduto = parseDoubleBr((document.getElementById('modal-input-valor-produto') as HTMLInputElement).value);
-      const novoValorSolicitado = parseDoubleBr((document.getElementById('modal-input-valor-solicitado') as HTMLInputElement).value);
-      const novoValorAprovado = parseDoubleBr((document.getElementById('modal-input-valor-aprovado') as HTMLInputElement).value);
-      const novoValorUtilizadoPax = parseDoubleBr((document.getElementById('modal-input-valor-utilizado-pax') as HTMLInputElement).value);
-      const novasObs = (document.getElementById('modal-input-obs') as HTMLTextAreaElement).value;
+      await withButtonLoading(btnSubmit, 'Salvando...', async () => {
+        const novoStatusTratativa = (document.getElementById('modal-input-status-tratativa') as HTMLSelectElement).value;
+        const novoValorProduto = parseDoubleBr((document.getElementById('modal-input-valor-produto') as HTMLInputElement).value);
+        const novoValorSolicitado = parseDoubleBr((document.getElementById('modal-input-valor-solicitado') as HTMLInputElement).value);
+        const novoValorAprovado = parseDoubleBr((document.getElementById('modal-input-valor-aprovado') as HTMLInputElement).value);
+        const novoValorUtilizadoPax = parseDoubleBr((document.getElementById('modal-input-valor-utilizado-pax') as HTMLInputElement).value);
+        const novasObs = (document.getElementById('modal-input-obs') as HTMLTextAreaElement).value;
 
-      const basePayload = prepareReembolsoStatusPayload(novoStatusTratativa);
+        const basePayload = prepareReembolsoStatusPayload(novoStatusTratativa);
 
-      const updatePayload: any = {
-        ...basePayload,
-        valor_produto: novoValorProduto,
-        valor_solicitado: novoValorSolicitado,
-        valor_aprovado: novoValorAprovado,
-        valor_utilizado_pax: novoValorUtilizadoPax,
-        observacoes_financeiras: novasObs
-      };
+        const updatePayload: any = {
+          ...basePayload,
+          valor_produto: novoValorProduto,
+          valor_solicitado: novoValorSolicitado,
+          valor_aprovado: novoValorAprovado,
+          valor_utilizado_pax: novoValorUtilizadoPax,
+          observacoes_financeiras: novasObs
+        };
 
-      try {
-        const { error } = await supabase
-          .from('reembolsos')
-          .update(updatePayload)
-          .eq('id', r.id);
+        try {
+          const { error } = await supabase
+            .from('reembolsos')
+            .update(updatePayload)
+            .eq('id', r.id);
 
-        if (error) throw error;
+          if (error) throw error;
 
-        showToast('Reembolso atualizado com sucesso!', 'success');
-        fechar();
+          showToast('Reembolso atualizado com sucesso!', 'success');
+          fechar();
 
-        if (onSucesso) {
-          await onSucesso(novoStatusTratativa, updatePayload);
+          if (onSucesso) {
+            await onSucesso(novoStatusTratativa, updatePayload);
+          }
+
+        } catch (err: any) {
+          console.error('Erro ao salvar valores do reembolso:', err);
+          showToast('Erro ao salvar alterações.', 'error', err);
         }
-
-      } catch (err: any) {
-        console.error('Erro ao salvar valores do reembolso:', err);
-        showToast('Erro ao salvar alterações.', 'error', err);
-      }
+      });
     });
   }
 }

@@ -593,11 +593,8 @@ export class RelatoriosComercialView {
             </p>
           </div>
 
-          <!-- Ações Rápidas de Exportação e Disparo -->
+          <!-- Ações Rápidas de Disparo -->
           <div class="flex items-center gap-2 flex-wrap">
-            <button id="btn-campanha-exportar-csv" type="button" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black rounded-xl transition uppercase tracking-wider flex items-center gap-1.5">
-              <span>📥</span> Exportar CSV
-            </button>
             <button id="btn-campanha-copiar-lote" type="button" class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 text-xs font-black rounded-xl transition uppercase tracking-wider flex items-center gap-1.5">
               <span>📋</span> Copiar Contatos
             </button>
@@ -1175,11 +1172,6 @@ export class RelatoriosComercialView {
             aplicarFiltrosCampanhas(true);
           }
         });
-      });
-
-      // Exportar CSV
-      document.getElementById('btn-campanha-exportar-csv')?.addEventListener('click', () => {
-        ctx.exportToCSV();
       });
 
       // Copiar contatos em lote

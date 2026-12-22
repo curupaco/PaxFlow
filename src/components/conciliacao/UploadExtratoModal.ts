@@ -7,9 +7,11 @@ import { FinPlanoContasService } from '../../services/finPlanoContasService';
 import { FinContaBancaria } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
 import { escapeHtml } from '../../utils/textHelper';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 export class UploadExtratoModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static transacoesParseadas: TransacaoOFX[] = [];
   private static arquivoSelecionado: File | null = null;
   private static contasBancarias: FinContaBancaria[] = [];
@@ -130,6 +132,9 @@ export class UploadExtratoModal {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-upload-extrato-overlay')?.remove();
     document.body.appendChild(this.overlay);
 
     setTimeout(() => {
@@ -139,17 +144,32 @@ export class UploadExtratoModal {
     }, 10);
 
     this.setupListeners();
+    if (this.overlay) {
+      this.modalDismissCleanup = attachModalDismiss({
+        overlay: this.overlay,
+        onClose: () => this.fechar(),
+        hasUnsavedChanges: () => Boolean(this.transacoesParseadas?.length > 0 || this.arquivoSelecionado)
+      });
+    }
   }
 
   private static fechar(): void {
-    const card = document.getElementById('modal-upload-extrato-card');
-    if (card) {
-      card.classList.remove('scale-100');
-      card.classList.add('scale-95');
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    this.transacoesParseadas = [];
+    this.arquivoSelecionado = null;
+    const el = this.overlay;
+    this.overlay = null;
+    if (el) {
+      const card = el.querySelector('#modal-upload-extrato-card');
+      if (card) {
+        card.classList.remove('scale-100');
+        card.classList.add('scale-95');
+      }
+      el.classList.remove('opacity-100');
+      el.classList.add('opacity-0');
+      setTimeout(() => el.remove(), 300);
     }
-    this.overlay?.classList.remove('opacity-100');
-    this.overlay?.classList.add('opacity-0');
-    setTimeout(() => this.overlay?.remove(), 300);
   }
 
   private static setupListeners(): void {

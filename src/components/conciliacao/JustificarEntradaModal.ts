@@ -2,9 +2,11 @@ import { ExtratoTransacao, ConciliacaoService } from '../../services/conciliacao
 import { FinCategoriaEntradaConciliacao } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
 import { escapeHtml } from '../../utils/textHelper';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 export class JustificarEntradaModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static transacao: ExtratoTransacao | null = null;
   private static categorias: FinCategoriaEntradaConciliacao[] = [];
   private static onSucessoCallback: (() => void) | null = null;
@@ -95,6 +97,9 @@ export class JustificarEntradaModal {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-justificar-entrada-overlay')?.remove();
     document.body.appendChild(this.overlay);
 
     requestAnimationFrame(() => {
@@ -103,6 +108,17 @@ export class JustificarEntradaModal {
     });
 
     this.setupEvents();
+    if (this.overlay) {
+      this.modalDismissCleanup = attachModalDismiss({
+        overlay: this.overlay,
+        onClose: () => this.fechar(),
+        hasUnsavedChanges: () => {
+          const obs = (document.getElementById('input-justificar-obs') as HTMLTextAreaElement | null)?.value?.trim();
+          const cat = (document.getElementById('select-justificar-cat') as HTMLSelectElement | null)?.value;
+          return Boolean(obs || cat);
+        }
+      });
+    }
   }
 
   private static setupEvents(): void {
@@ -150,12 +166,15 @@ export class JustificarEntradaModal {
   }
 
   public static fechar(): void {
-    if (this.overlay) {
-      this.overlay.classList.add('opacity-0');
-      document.getElementById('modal-justificar-entrada-card')?.classList.add('scale-95');
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    const el = this.overlay;
+    this.overlay = null;
+    if (el) {
+      el.classList.add('opacity-0');
+      el.querySelector('#modal-justificar-entrada-card')?.classList.add('scale-95');
       setTimeout(() => {
-        this.overlay?.remove();
-        this.overlay = null;
+        el.remove();
       }, 250);
     }
   }

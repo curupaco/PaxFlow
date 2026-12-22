@@ -12,6 +12,8 @@ import { getAvatarSvg, mesclarAvataresLocais } from '../services/avatars';
 import { showCustomConfirm, showCustomAlert } from '../services/dialog';
 import { CommentsService } from '../services/comments';
 import { renderHelpIcon } from '../utils/helpHelper';
+import { attachModalDismiss, withButtonLoading } from '../utils/modalHelper';
+import { carregarFiltroSessao, salvarFiltroSessao, limparFiltroSessao } from '../utils/uiFilterSession';
 import { UpsellEngineService } from '../services/upsellEngineService';
 import { ORIGENS_LEAD_PADRAO } from '../controllers/cadastrosController';
 import {
@@ -22,12 +24,13 @@ import {
   renderDocumentInputHTML,
   setupFormValidation,
   attachCurrencyMask,
+  applyDateMask,
   getFormattedPhoneToDb,
   formatBrDateToIso,
   parseDoubleBr,
   parsePhoneValue
 } from '../utils/masks';
-import { highlightMatch, debounce } from '../utils/textHelper';
+import { highlightMatch, debounce, escapeHtml } from '../utils/textHelper';
 import { validarPassoWizardConversao } from '../controllers/orcamentosController';
 import { renderSkeletonCards } from '../utils/skeletonHelper';
 import './Orcamentos.css';
@@ -102,6 +105,14 @@ export class OrcamentosPage {
     }
   }
 
+  private salvarFiltrosSessao(): void {
+    salvarFiltroSessao(`orcamentos-filtros:${this.user?.id || 'anon'}`, {
+      buscaTermo: this.buscaTermo,
+      selectedConsultantId: this.selectedConsultantId,
+      filterConcluido: this.filterConcluido
+    });
+  }
+
   private saveShowAllConcluded(): void {
     if (typeof localStorage === 'undefined') return;
     const key = `paxflow-orcamentos-show-all-concluded-${this.user?.id || 'global'}`;
@@ -123,6 +134,21 @@ export class OrcamentosPage {
       this.perfil = perfil;
       this.loadColumnSorts();
       this.loadShowAllConcluded();
+
+      const sessaoOrc = carregarFiltroSessao<{
+        buscaTermo?: string;
+        selectedConsultantId?: string;
+        filterConcluido?: 'todos' | 'fechada' | 'desistencia';
+      } | null>(`orcamentos-filtros:${this.user?.id || 'anon'}`, null);
+      if (sessaoOrc) {
+        if (typeof sessaoOrc.buscaTermo === 'string') this.buscaTermo = sessaoOrc.buscaTermo;
+        if (this.perfil?.role === 'admin' && typeof sessaoOrc.selectedConsultantId === 'string') {
+          this.selectedConsultantId = sessaoOrc.selectedConsultantId;
+        }
+        if (sessaoOrc.filterConcluido === 'todos' || sessaoOrc.filterConcluido === 'fechada' || sessaoOrc.filterConcluido === 'desistencia') {
+          this.filterConcluido = sessaoOrc.filterConcluido;
+        }
+      }
 
 
 
@@ -406,15 +432,51 @@ export class OrcamentosPage {
     // Campo de busca de orçamentos
     const searchInput = document.getElementById('input-busca-orcamento') as HTMLInputElement;
     searchInput?.addEventListener('input', (e) => {
-      this.buscaTermo = (e.target as HTMLInputElement).value;
+      const target = e.target as HTMLInputElement;
+      const selStart = target.selectionStart ?? target.value.length;
+      const selEnd = target.selectionEnd ?? target.value.length;
+      this.buscaTermo = target.value;
+      this.salvarFiltrosSessao();
       this.render();
       
-      // Restaura o foco e coloca o cursor no final
+      // Restaura o foco e a posição exata do cursor
       const input = document.getElementById('input-busca-orcamento') as HTMLInputElement;
       if (input) {
         input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
+        input.setSelectionRange(Math.min(selStart, input.value.length), Math.min(selEnd, input.value.length));
       }
+    });
+
+    document.getElementById('btn-limpar-busca-orcamento')?.addEventListener('click', () => {
+      this.buscaTermo = '';
+      this.salvarFiltrosSessao();
+      this.render();
+    });
+
+    document.getElementById('btn-limpar-filtros-orcamento')?.addEventListener('click', () => {
+      this.buscaTermo = '';
+      if (this.perfil?.role === 'admin') {
+        this.selectedConsultantId = 'todos';
+      }
+      this.filterConcluido = 'todos';
+      limparFiltroSessao(`orcamentos-filtros:${this.user?.id || 'anon'}`);
+      this.render();
+    });
+
+    this.container.querySelectorAll('.btn-empty-limpar-orcamentos').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.buscaTermo = '';
+        if (this.perfil?.role === 'admin') {
+          this.selectedConsultantId = 'todos';
+        }
+        this.filterConcluido = 'todos';
+        limparFiltroSessao(`orcamentos-filtros:${this.user?.id || 'anon'}`);
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll('.btn-empty-novo-orcamento').forEach(btn => {
+      btn.addEventListener('click', () => this.openNovoOrcamentoModal());
     });
 
     // Vincular botões dentro do Kanban
@@ -437,6 +499,7 @@ export class OrcamentosPage {
     const selectConcluido = document.getElementById('select-concluido-filtro') as HTMLSelectElement;
     selectConcluido?.addEventListener('change', () => {
       this.filterConcluido = selectConcluido.value as 'todos' | 'fechada' | 'desistencia';
+      this.salvarFiltrosSessao();
       this.render();
     });
 
@@ -444,6 +507,7 @@ export class OrcamentosPage {
     const selectConsultor = document.getElementById('select-orcamentos-consultor') as HTMLSelectElement;
     selectConsultor?.addEventListener('change', () => {
       this.selectedConsultantId = selectConsultor.value;
+      this.salvarFiltrosSessao();
       this.render();
     });
 
@@ -696,18 +760,20 @@ export class OrcamentosPage {
         const orc = this.orcamentos.find(o => o.id === id);
         if (!orc) return;
 
-        try {
-          const donoId = orc.consultorId || (orc as any).consultor_id;
-          const dono = this.consultores.find(c => c.id === donoId) || this.perfil;
-          const { StudioPropostasService } = await import('../services/studioPropostasService');
-          const proposta = await StudioPropostasService.criarPropostaFromOrcamento(orc, dono);
-          
-          this.showToast('✨ Proposta criada no Studio com sucesso!', 'success');
-          window.location.hash = `#studio?id=${proposta.id}`;
-        } catch (err: any) {
-          console.error('Erro ao gerar proposta no Studio a partir do orçamento:', err);
-          this.showToast('Erro ao criar proposta: ' + (err.message || 'Falha inesperada'), 'error');
-        }
+        await withButtonLoading(btn as HTMLButtonElement, '⏳', async () => {
+          try {
+            const donoId = orc.consultorId || (orc as any).consultor_id;
+            const dono = this.consultores.find(c => c.id === donoId) || this.perfil;
+            const { StudioPropostasService } = await import('../services/studioPropostasService');
+            const proposta = await StudioPropostasService.criarPropostaFromOrcamento(orc, dono);
+            
+            this.showToast('✨ Proposta criada no Studio com sucesso!', 'success');
+            window.location.hash = `#studio?id=${proposta.id}`;
+          } catch (err: any) {
+            console.error('Erro ao gerar proposta no Studio a partir do orçamento:', err);
+            this.showToast('Erro ao criar proposta: ' + (err.message || 'Falha inesperada'), 'error');
+          }
+        });
       });
     });
 
@@ -1025,6 +1091,19 @@ export class OrcamentosPage {
           </div>
           
           <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto lg:justify-end">
+            <!-- Busca local com botão limpar -->
+            <div class="relative w-full sm:w-64">
+              <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">🔍</span>
+              <input id="input-busca-orcamento" type="text" value="${escapeHtml(this.buscaTermo)}" placeholder="Buscar cliente, destino, tag..." class="w-full h-[42px] pl-9 pr-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-xs" />
+              ${this.buscaTermo ? `<button id="btn-limpar-busca-orcamento" type="button" title="Limpar busca" class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-rose-500 font-black text-xs cursor-pointer">✕</button>` : ''}
+            </div>
+
+            ${(this.buscaTermo || (this.perfil?.role === 'admin' && this.selectedConsultantId !== 'todos') || this.filterConcluido !== 'todos') ? `
+              <button id="btn-limpar-filtros-orcamento" type="button" class="h-[42px] px-3 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-[11px] font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-1">
+                <span>✕</span> Limpar Filtros
+              </button>
+            ` : ''}
+
             <!-- Botão de Ação Primária -->
             <button id="btn-novo-orcamento" class="h-[42px] px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs tracking-wider rounded-xl shadow-md shadow-indigo-600/20 flex items-center justify-center gap-1.5 transition transform hover:-translate-y-0.5 active:scale-95 uppercase shrink-0 cursor-pointer">
               <svg width="16" height="16" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
@@ -1074,7 +1153,7 @@ export class OrcamentosPage {
         </div>
 
         <!-- Corpo Principal Kanban (3 Colunas: Em Andamento, Aguardando, Concluído) -->
-        <main class="flex-1 p-3.5 sm:p-6 pb-8 overflow-x-auto flex md:grid md:grid-cols-3 gap-6 items-stretch md:items-start custom-scrollbar" style="scrollbar-gutter: stable;">
+        <main class="flex-1 p-3.5 sm:p-6 pb-8 overflow-x-auto flex md:grid md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch md:items-start custom-scrollbar" style="scrollbar-gutter: stable;">
           
           <!-- Coluna 1: EM ANDAMENTO -->
           <div class="w-full bg-slate-100/70 dark:bg-slate-900/40 border border-slate-200/50 dark:border-slate-800/80 border-t-4 border-t-amber-500 rounded-2xl p-4 flex-col shrink-0 orcamentos-column ${this.activeColumnMobile === 'EM_ANDAMENTO' ? 'flex' : 'hidden md:flex'}">
@@ -1095,7 +1174,7 @@ export class OrcamentosPage {
               </div>
             </div>
             ${this.renderSortControls('EM_ANDAMENTO')}
-            <div class="flex flex-col gap-4 md:overflow-y-auto md:max-h-[700px] pr-1 custom-scrollbar">
+            <div class="flex flex-col gap-4 md:overflow-y-auto md:max-h-[600px] lg:max-h-[calc(100vh-260px)] pr-1 custom-scrollbar">
               ${emAndamento.map(o => this.renderCardHtml(o)).join('')}
               ${emAndamento.length === 0 ? this.renderEmptySlot() : ''}
             </div>
@@ -1119,7 +1198,7 @@ export class OrcamentosPage {
               </div>
             </div>
             ${this.renderSortControls('AGUARDANDO')}
-            <div class="flex flex-col gap-4 md:overflow-y-auto md:max-h-[700px] pr-1 custom-scrollbar">
+            <div class="flex flex-col gap-4 md:overflow-y-auto md:max-h-[600px] lg:max-h-[calc(100vh-260px)] pr-1 custom-scrollbar">
               ${aguardando.map(o => this.renderCardHtml(o)).join('')}
               ${aguardando.length === 0 ? this.renderEmptySlot() : ''}
             </div>
@@ -1149,7 +1228,7 @@ export class OrcamentosPage {
               </div>
             </div>
             ${this.renderSortControls('CONCLUIDO')}
-            <div class="flex flex-col gap-4 md:overflow-y-auto md:max-h-[700px] pr-1 custom-scrollbar">
+            <div class="flex flex-col gap-4 md:overflow-y-auto md:max-h-[600px] lg:max-h-[calc(100vh-260px)] pr-1 custom-scrollbar">
               ${!this.showAllConcluded ? `
                 <div class="px-3 py-2 text-center text-[10.5px] text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/50 rounded-xl border border-slate-200/50 dark:border-slate-700/40">
                   <span>Exibindo recentes (últimos 30 dias).</span>
@@ -1472,8 +1551,13 @@ export class OrcamentosPage {
    * Renderiza slot de coluna vazia estilizado
    */
   private renderEmptySlot(): string {
+    const hasFiltros = Boolean(
+      this.buscaTermo ||
+      (this.perfil?.role === 'admin' && this.selectedConsultantId !== 'todos') ||
+      this.filterConcluido !== 'todos'
+    );
     return `
-      <div class="border-2 border-dashed border-slate-200/80 dark:border-slate-800/60 rounded-2xl flex flex-col items-center justify-center p-6 text-center text-slate-400 dark:text-slate-400 select-none min-h-[140px] gap-2 bg-slate-50/40 dark:bg-slate-900/20">
+      <div class="border-2 border-dashed border-slate-200/80 dark:border-slate-800/60 rounded-2xl flex flex-col items-center justify-center p-6 text-center text-slate-400 dark:text-slate-400 select-none min-h-[140px] gap-2.5 bg-slate-50/40 dark:bg-slate-900/20">
         <div class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-base flex items-center justify-center border border-slate-200/50 dark:border-slate-700/50">
           📥
         </div>
@@ -1481,6 +1565,15 @@ export class OrcamentosPage {
           <span class="block text-xs font-extrabold text-slate-600 dark:text-slate-300">Sem orçamentos</span>
           <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-400">Nenhum card nesta etapa</span>
         </div>
+        ${hasFiltros ? `
+          <button type="button" class="btn-empty-limpar-orcamentos h-8 px-3 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 font-extrabold text-[10px] uppercase tracking-wider rounded-xl border border-indigo-200 dark:border-indigo-800 transition cursor-pointer">
+            Limpar filtros
+          </button>
+        ` : `
+          <button type="button" class="btn-empty-novo-orcamento h-8 px-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] uppercase tracking-wider rounded-xl shadow-sm transition cursor-pointer">
+            + Novo Orçamento
+          </button>
+        `}
       </div>
     `;
   }
@@ -1652,12 +1745,15 @@ export class OrcamentosPage {
         selectedDestinoId = destino && destino.id && !String(destino.id).startsWith('iata-') ? destino.id : null;
       }, null, { allowFreeText: true });
     }
+    this.activeModalCleanup = () => {
+      if (destAutocomplete) {
+        destAutocomplete.destroy();
+        destAutocomplete = null;
+      }
+    };
 
     // Fechamento de Modais
-    const closeModal = () => {
-      if (destAutocomplete) destAutocomplete.destroy();
-      this.closeModal();
-    };
+    const closeModal = () => this.closeModal();
     document.getElementById('btn-close-modal-x')?.addEventListener('click', closeModal);
     document.getElementById('btn-cancel-modal')?.addEventListener('click', closeModal);
 
@@ -1868,6 +1964,16 @@ export class OrcamentosPage {
       e.preventDefault();
       const devoAbrirStudio = abrirStudioAposSalvar;
       abrirStudioAposSalvar = false;
+      const btnNormal = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      const submitBtn = (devoAbrirStudio && btnSalvarAbrirStudio
+        ? btnSalvarAbrirStudio
+        : btnNormal) as HTMLButtonElement | null;
+      const siblingBtn = submitBtn === btnSalvarAbrirStudio ? btnNormal : btnSalvarAbrirStudio;
+      const wasSiblingDisabled = siblingBtn?.disabled ?? false;
+
+      if (siblingBtn) siblingBtn.disabled = true;
+      try {
+      await withButtonLoading(submitBtn, '⏳ Salvando...', async () => {
 
       let nomeVal = (document.getElementById('input-orc-nome') as HTMLInputElement).value;
       const telVal = getFormattedPhoneToDb('input-orc-telefone');
@@ -2115,6 +2221,10 @@ export class OrcamentosPage {
       } else {
         this.showToast('Erro ao criar orçamento.', 'error');
       }
+      });
+      } finally {
+        if (siblingBtn) siblingBtn.disabled = wasSiblingDisabled;
+      }
     });
   }
 
@@ -2150,115 +2260,117 @@ export class OrcamentosPage {
     });
 
     modalContent.innerHTML = `
-      <div class="p-6">
-        <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-5">
+      <div class="flex flex-col max-h-[90vh]">
+        <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
           <h3 class="text-lg font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
             <span>📤 Enviar Proposta de Orçamento</span>
           </h3>
-          <button id="btn-close-modal-x" class="text-slate-400 hover:text-rose-500 font-bold transition text-lg">&times;</button>
+          <button id="btn-close-modal-x" type="button" class="text-slate-400 hover:text-rose-500 font-bold transition text-lg cursor-pointer">&times;</button>
         </div>
 
-        <p class="text-xs text-slate-400 dark:text-slate-400 mb-4 font-semibold">
-          Para avançar o orçamento de <span class="font-extrabold text-indigo-600 dark:text-indigo-400">${orc.nomeCliente}</span> para o estágio de <strong>AGUARDANDO</strong>, é obrigatório registrar o resumo da proposta comercial ou fazer upload do documento corporativo (pelo menos um dos dois).
-        </p>
+        <form id="form-enviar-proposta" class="flex flex-col flex-1 min-h-0">
+          <div class="p-6 overflow-y-auto custom-scrollbar flex-1 min-h-0 space-y-5">
+            <p class="text-xs text-slate-400 dark:text-slate-400 font-semibold">
+              Para avançar o orçamento de <span class="font-extrabold text-indigo-600 dark:text-indigo-400">${orc.nomeCliente}</span> para o estágio de <strong>AGUARDANDO</strong>, é obrigatório registrar o resumo da proposta comercial ou fazer upload do documento corporativo (pelo menos um dos dois).
+            </p>
 
-        ${upsellOps.length > 0 ? `
-          <!-- BLOCO PREDIÇÃO PAXFLOW UPSELL ENGINE -->
-          <div class="p-4 bg-gradient-to-br from-indigo-50/90 via-purple-50/60 to-slate-50 border border-indigo-200/80 dark:from-indigo-950/60 dark:via-slate-900 dark:to-purple-950/60 dark:border-indigo-500/30 rounded-2xl mb-5 text-slate-800 dark:text-white space-y-3 shadow-xs dark:shadow-lg">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="text-base">💡</span>
-                <h4 class="text-xs font-black uppercase tracking-wider text-indigo-900 dark:text-indigo-200">PaxFlow Upsell Engine™ — Upgrades & Experiências Recomendadas</h4>
-              </div>
-              <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30">Preditivo</span>
-            </div>
-
-            <div class="grid grid-cols-1 gap-2.5">
-              ${upsellOps.map(u => `
-                <div class="p-3 bg-white/90 hover:bg-white dark:bg-white/5 rounded-xl border border-indigo-100/80 dark:border-white/10 shadow-xs dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition">
-                  <div class="space-y-0.5 flex-1 min-w-0">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-xs font-black text-slate-900 dark:text-indigo-100">${u.titulo}</span>
-                      <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${u.corBadge}">${u.badgeTexto}</span>
-                      ${u.comissaoEstimada ? `
-                        <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1 shadow-2xs" title="Ganhos estimados de comissão para a equipe comercial nesta venda">
-                          <span>💰 + R$ ${u.comissaoEstimada.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                          <span class="text-[8px] opacity-75 font-normal">comissão</span>
-                        </span>
-                      ` : ''}
-                    </div>
-                    <p class="text-[11px] text-slate-600 dark:text-slate-300 font-medium">${u.descricao}</p>
-                    <span class="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold block">+ R$ ${u.valorEstimado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Sugestão: ${u.produtoSugerido})</span>
+            ${upsellOps.length > 0 ? `
+              <!-- BLOCO PREDIÇÃO PAXFLOW UPSELL ENGINE -->
+              <div class="p-4 bg-gradient-to-br from-indigo-50/90 via-purple-50/60 to-slate-50 border border-indigo-200/80 dark:from-indigo-950/60 dark:via-slate-900 dark:to-purple-950/60 dark:border-indigo-500/30 rounded-2xl text-slate-800 dark:text-white space-y-3 shadow-xs dark:shadow-lg">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span class="text-base">💡</span>
+                    <h4 class="text-xs font-black uppercase tracking-wider text-indigo-900 dark:text-indigo-200">PaxFlow Upsell Engine™ — Upgrades & Experiências Recomendadas</h4>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                    ${u.mensagemWhatsApp ? `
-                      <button type="button" 
-                        data-upsell-wa="${encodeURIComponent(u.mensagemWhatsApp)}" 
-                        class="btn-orc-whatsapp-upsell px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300/50 dark:border-emerald-700/50 rounded-lg text-[10px] font-black uppercase transition flex items-center gap-1 shadow-xs cursor-pointer" 
-                        title="Enviar script comercial persuasivo via WhatsApp ou Digisac">
-                        <span>💬 WhatsApp</span>
-                      </button>
-                    ` : ''}
-                    <button type="button" data-upsell-text="${u.produtoSugerido} - R$ ${u.valorEstimado}" class="btn-add-upsell-to-notes px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 dark:hover:bg-indigo-500 text-white rounded-lg text-[10px] font-black uppercase shrink-0 transition shadow-xs cursor-pointer">
-                      + Incluir
-                    </button>
-                  </div>
+                  <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30">Preditivo</span>
                 </div>
-              `).join('')}
-            </div>
-          </div>
-        ` : ''}
 
-        <form id="form-enviar-proposta" class="space-y-5">
-          <div>
-            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Valor da Proposta Enviada (R$) *</label>
-            ${renderCurrencyInputHTML('input-orc-valor-proposta', orc.valorProposta || '')}
-            <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Informe o valor total da proposta que foi enviada ao cliente.</p>
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Resumo / Notas da Negociação</label>
-            <textarea id="textarea-orc-notas" placeholder="Insira o escopo da cotação, hotéis ofertados, voos, valores, tarifas e qualquer observação importante da negociação..." rows="4.5" class="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 text-sm font-semibold">${orc.notasNegociacao || ''}</textarea>
-            <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Obrigatório caso não anexe o documento da proposta.</p>
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Upload de Documento da Proposta (PDF/Imagem)</label>
-            <input type="file" id="file-input-proposta" accept="application/pdf,image/*" class="hidden" />
-            <div id="upload-proposta-dropzone" class="border-2 border-dashed border-slate-200 dark:border-slate-800 hover:border-indigo-400/80 bg-slate-50/30 dark:bg-slate-800/10 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-2xl p-6 text-center cursor-pointer transition transform hover:-translate-y-0.5 flex flex-col items-center justify-center space-y-2 group">
-              <div id="upload-proposta-visual" class="flex flex-col items-center justify-center space-y-2">
-                <span class="text-3xl filter group-hover:scale-110 transition duration-300">📄</span>
-                <p class="text-sm text-slate-700 dark:text-slate-300 font-extrabold">Selecionar arquivo de proposta</p>
-                <p class="text-xs text-slate-400 dark:text-slate-400 font-semibold">Clique para anexar arquivo (Máx. 15MB)</p>
-              </div>
-            </div>
-            <div id="selected-file-label" class="hidden text-xs text-emerald-600 dark:text-emerald-400 font-bold mt-2 flex items-center gap-1">
-              <span>✅</span> <span id="file-name-span"></span>
-            </div>
-            <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Obrigatório caso o campo de notas acima esteja vazio.</p>
-
-            ${orc.documentosUrl && orc.documentosUrl.length > 0 ? `
-              <div class="mt-4 bg-indigo-50/35 dark:bg-indigo-950/10 p-3.5 rounded-xl border border-indigo-100/30 dark:border-indigo-900/35">
-                <p class="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wide mb-2 flex items-center gap-1 select-none">
-                  <span>📎</span> Documentos já salvos nesta proposta
-                </p>
-                <div class="grid grid-cols-1 gap-2">
-                  ${orc.documentosUrl.map((url, index) => `
-                    <div class="flex items-center justify-between p-2 bg-white dark:bg-slate-800/60 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 shadow-sm border border-slate-100 dark:border-slate-700/60">
-                      <a href="${url}" target="_blank" class="hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 truncate flex items-center gap-1.5 uppercase tracking-wide text-[10px]">
-                        📄 Proposta #${index + 1}
-                      </a>
-                      <span class="text-[9px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full uppercase tracking-wider font-black select-none border border-emerald-100/10">Salvo no Drive</span>
+                <div class="grid grid-cols-1 gap-2.5">
+                  ${upsellOps.map(u => `
+                    <div class="p-3 bg-white/90 hover:bg-white dark:bg-white/5 rounded-xl border border-indigo-100/80 dark:border-white/10 shadow-xs dark:shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition">
+                      <div class="space-y-0.5 flex-1 min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <span class="text-xs font-black text-slate-900 dark:text-indigo-100">${u.titulo}</span>
+                          <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${u.corBadge}">${u.badgeTexto}</span>
+                          ${u.comissaoEstimada ? `
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1 shadow-2xs" title="Ganhos estimados de comissão para a equipe comercial nesta venda">
+                              <span>💰 + R$ ${u.comissaoEstimada.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                              <span class="text-[8px] opacity-75 font-normal">comissão</span>
+                            </span>
+                          ` : ''}
+                        </div>
+                        <p class="text-[11px] text-slate-600 dark:text-slate-300 font-medium">${u.descricao}</p>
+                        <span class="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold block">+ R$ ${u.valorEstimado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Sugestão: ${u.produtoSugerido})</span>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                        ${u.mensagemWhatsApp ? `
+                          <button type="button" 
+                            data-upsell-wa="${encodeURIComponent(u.mensagemWhatsApp)}" 
+                            class="btn-orc-whatsapp-upsell px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300/50 dark:border-emerald-700/50 rounded-lg text-[10px] font-black uppercase transition flex items-center gap-1 shadow-xs cursor-pointer" 
+                            title="Enviar script comercial persuasivo via WhatsApp ou Digisac">
+                            <span>💬 WhatsApp</span>
+                          </button>
+                        ` : ''}
+                        <button type="button" data-upsell-text="${u.produtoSugerido} - R$ ${u.valorEstimado}" class="btn-add-upsell-to-notes px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 dark:hover:bg-indigo-500 text-white rounded-lg text-[10px] font-black uppercase shrink-0 transition shadow-xs cursor-pointer">
+                          + Incluir
+                        </button>
+                      </div>
                     </div>
                   `).join('')}
                 </div>
               </div>
             ` : ''}
+
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Valor da Proposta Enviada (R$) *</label>
+              ${renderCurrencyInputHTML('input-orc-valor-proposta', orc.valorProposta || '')}
+              <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Informe o valor total da proposta que foi enviada ao cliente.</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Resumo / Notas da Negociação</label>
+              <textarea id="textarea-orc-notas" placeholder="Insira o escopo da cotação, hotéis ofertados, voos, valores, tarifas e qualquer observação importante da negociação..." rows="4" class="w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 text-sm font-semibold">${orc.notasNegociacao || ''}</textarea>
+              <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Obrigatório caso não anexe o documento da proposta.</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1.5">Upload de Documento da Proposta (PDF/Imagem)</label>
+              <input type="file" id="file-input-proposta" accept="application/pdf,image/*" class="hidden" />
+              <div id="upload-proposta-dropzone" class="border-2 border-dashed border-slate-200 dark:border-slate-800 hover:border-indigo-400/80 bg-slate-50/30 dark:bg-slate-800/10 hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-2xl p-6 text-center cursor-pointer transition transform hover:-translate-y-0.5 flex flex-col items-center justify-center space-y-2 group">
+                <div id="upload-proposta-visual" class="flex flex-col items-center justify-center space-y-2">
+                  <span class="text-3xl filter group-hover:scale-110 transition duration-300">📄</span>
+                  <p class="text-sm text-slate-700 dark:text-slate-300 font-extrabold">Selecionar arquivo de proposta</p>
+                  <p class="text-xs text-slate-400 dark:text-slate-400 font-semibold">Clique para anexar arquivo (Máx. 15MB)</p>
+                </div>
+              </div>
+              <div id="selected-file-label" class="hidden text-xs text-emerald-600 dark:text-emerald-400 font-bold mt-2 flex items-center gap-1">
+                <span>✅</span> <span id="file-name-span"></span>
+              </div>
+              <p class="text-[10px] text-slate-400 dark:text-slate-400 mt-1">Obrigatório caso o campo de notas acima esteja vazio.</p>
+
+              ${orc.documentosUrl && orc.documentosUrl.length > 0 ? `
+                <div class="mt-4 bg-indigo-50/35 dark:bg-indigo-950/10 p-3.5 rounded-xl border border-indigo-100/30 dark:border-indigo-900/35">
+                  <p class="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wide mb-2 flex items-center gap-1 select-none">
+                    <span>📎</span> Documentos já salvos nesta proposta
+                  </p>
+                  <div class="grid grid-cols-1 gap-2">
+                    ${orc.documentosUrl.map((url, index) => `
+                      <div class="flex items-center justify-between p-2 bg-white dark:bg-slate-800/60 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 shadow-sm border border-slate-100 dark:border-slate-700/60">
+                        <a href="${url}" target="_blank" class="hover:underline hover:text-indigo-600 dark:hover:text-indigo-400 truncate flex items-center gap-1.5 uppercase tracking-wide text-[10px]">
+                          📄 Proposta #${index + 1}
+                        </a>
+                        <span class="text-[9px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full uppercase tracking-wider font-black select-none border border-emerald-100/10">Salvo no Drive</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
           </div>
 
-          <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button id="btn-cancel-modal" type="button" class="h-10 px-5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs tracking-wider rounded-xl transition uppercase flex items-center justify-center">Cancelar</button>
-            <button type="submit" id="btn-submit-proposta" class="h-10 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs tracking-wider rounded-xl shadow-lg shadow-indigo-600/10 transition uppercase flex items-center justify-center">Avançar Orçamento 🚀</button>
+          <div class="px-6 py-4 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3 shrink-0">
+            <button id="btn-cancel-modal" type="button" class="h-[42px] px-5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs tracking-wider rounded-xl transition uppercase flex items-center justify-center cursor-pointer">Cancelar</button>
+            <button type="submit" id="btn-submit-proposta" class="h-[42px] px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs tracking-wider rounded-xl shadow-lg shadow-indigo-600/10 transition uppercase flex items-center justify-center cursor-pointer">Avançar Orçamento 🚀</button>
           </div>
         </form>
       </div>
@@ -2898,6 +3010,12 @@ export class OrcamentosPage {
         selectedDestinoId = destino ? destino.id : null;
       }, selectedDestinoId);
     }
+    this.activeModalCleanup = () => {
+      if (destAutocomplete) {
+        destAutocomplete.destroy();
+        destAutocomplete = null;
+      }
+    };
 
     // Listener do checkbox de parceria de venda
     const checkParceria = document.getElementById('check-fechar-parceria') as HTMLInputElement;
@@ -2925,10 +3043,7 @@ export class OrcamentosPage {
     });
 
     // Fechamento de Modais
-    const closeModal = () => {
-      if (destAutocomplete) destAutocomplete.destroy();
-      this.closeModal();
-    };
+    const closeModal = () => this.closeModal();
     document.getElementById('btn-close-modal-x')?.addEventListener('click', closeModal);
     document.getElementById('btn-cancel-modal')?.addEventListener('click', closeModal);
 
@@ -3193,8 +3308,8 @@ export class OrcamentosPage {
             <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">Temperatura</label>
             <select id="select-edit-temperatura" class="w-full h-10 px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
               <option value="Frio" ${orc.temperatura === 'Frio' ? 'selected' : ''}>❄️ Frio</option>
-              <option value="Normal" ${orc.temperatura === 'Normal' ? 'selected' : ''}>🔥 Normal</option>
-              <option value="Quente" ${orc.temperatura === 'Quente' ? 'selected' : ''}>⚡ Quente</option>
+              <option value="Normal" ${orc.temperatura === 'Normal' ? 'selected' : ''}>⚡ Normal</option>
+              <option value="Quente" ${orc.temperatura === 'Quente' ? 'selected' : ''}>🔥 Quente</option>
             </select>
           </div>
         </div>
@@ -3223,6 +3338,27 @@ export class OrcamentosPage {
       attachCurrencyMask(editValorInput);
     }
 
+    const editDataInput = document.getElementById('input-edit-dataviagem') as HTMLInputElement | null;
+    // data-mask="date" já aplica máscara no input sem bloquear Backspace
+
+    let selectedEditDestinoId: string | null = orc.destino_id || orc.destinoId || null;
+    const editDestinoInput = document.getElementById('input-edit-destino') as HTMLInputElement | null;
+    let editDestAutocomplete: DestinosAutocomplete | null = null;
+    if (editDestinoInput) {
+      editDestinoInput.addEventListener('input', () => {
+        selectedEditDestinoId = null;
+      });
+      editDestAutocomplete = new DestinosAutocomplete(editDestinoInput, (destino) => {
+        selectedEditDestinoId = destino && destino.id && !String(destino.id).startsWith('iata-') ? destino.id : null;
+      }, null, { allowFreeText: true });
+    }
+    this.activeModalCleanup = () => {
+      if (editDestAutocomplete) {
+        editDestAutocomplete.destroy();
+        editDestAutocomplete = null;
+      }
+    };
+
     const closeModal = () => this.closeModal();
     document.getElementById('btn-close-modal-x')?.addEventListener('click', closeModal);
     document.getElementById('btn-cancel-modal')?.addEventListener('click', closeModal);
@@ -3241,38 +3377,33 @@ export class OrcamentosPage {
         return;
       }
 
-      const btnSave = document.getElementById('btn-save-edit-orcamento') as HTMLButtonElement;
-      if (btnSave) {
-        btnSave.disabled = true;
-        btnSave.innerHTML = `<span>⏳</span> Salvando...`;
-      }
+      const btnSave = document.getElementById('btn-save-edit-orcamento') as HTMLButtonElement | null;
+      await withButtonLoading(btnSave, '⏳ Salvando...', async () => {
+        const dataViagemIso = (dataViagemVal.includes('/') ? formatBrDateToIso(dataViagemVal) : dataViagemVal) || dataViagemVal;
 
-      const dataViagemIso = (dataViagemVal.includes('/') ? formatBrDateToIso(dataViagemVal) : dataViagemVal) || dataViagemVal;
-
-      orc.nomeCliente = nomeVal;
-      orc.contato = contatoVal;
-      if (orc.destino !== destinoVal) {
-        orc.destino_id = undefined;
-        orc.destinoId = undefined;
-      }
-      orc.destino = destinoVal;
-      orc.dataViagem = dataViagemIso;
-      orc.valorProposta = valorVal ? parseDoubleBr(valorVal) : undefined;
-      orc.temperatura = tempVal || 'Normal';
-      orc.tags = tagsVal ? tagsVal.split(',').map(t => t.trim()).filter(Boolean) : [];
-
-      const success = await this.persistOrcamento(orc);
-      if (success) {
-        this.showToast('Orçamento atualizado com sucesso!', 'success');
-        this.closeModal();
-        await this.loadOrcamentos();
-        this.render();
-      } else {
-        if (btnSave) {
-          btnSave.disabled = false;
-          btnSave.innerHTML = `<span>💾</span> Salvar Alterações`;
+        orc.nomeCliente = nomeVal;
+        orc.contato = contatoVal;
+        if (orc.destino !== destinoVal) {
+          orc.destino_id = selectedEditDestinoId || undefined;
+          orc.destinoId = selectedEditDestinoId || undefined;
+        } else if (selectedEditDestinoId) {
+          orc.destino_id = selectedEditDestinoId;
+          orc.destinoId = selectedEditDestinoId;
         }
-      }
+        orc.destino = destinoVal;
+        orc.dataViagem = dataViagemIso;
+        orc.valorProposta = valorVal ? parseDoubleBr(valorVal) : undefined;
+        orc.temperatura = tempVal || 'Normal';
+        orc.tags = tagsVal ? tagsVal.split(',').map(t => t.trim()).filter(Boolean) : [];
+
+        const success = await this.persistOrcamento(orc);
+        if (success) {
+          this.showToast('Orçamento atualizado com sucesso!', 'success');
+          closeModal();
+          await this.loadOrcamentos();
+          this.render();
+        }
+      });
     });
   }
 
@@ -3331,20 +3462,22 @@ export class OrcamentosPage {
       const novoConsultorId = (document.getElementById('select-novo-consultor') as HTMLSelectElement).value;
       if (!novoConsultorId) return;
 
-      const anteriorDono = this.consultores.find(c => c.id === orc.consultorId)?.nome || 'Antigo';
-      const novoDono = this.consultores.find(c => c.id === novoConsultorId)?.nome || 'Novo';
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Transferindo...', async () => {
+        const novoDono = this.consultores.find(c => c.id === novoConsultorId)?.nome || 'Novo';
 
-      orc.consultorId = novoConsultorId;
-      const success = await this.persistOrcamento(orc);
+        orc.consultorId = novoConsultorId;
+        const success = await this.persistOrcamento(orc);
 
-      if (success) {
-        this.showToast(`Orçamento transferido com sucesso para ${novoDono}!`, 'success');
-        this.closeModal();
-        await this.loadOrcamentos();
-        this.render();
-      } else {
-        this.showToast('Erro ao reatribuir orçamento.', 'error');
-      }
+        if (success) {
+          this.showToast(`Orçamento transferido com sucesso para ${novoDono}!`, 'success');
+          this.closeModal();
+          await this.loadOrcamentos();
+          this.render();
+        } else {
+          this.showToast('Erro ao reatribuir orçamento.', 'error');
+        }
+      });
     });
   }
 
@@ -3502,9 +3635,30 @@ export class OrcamentosPage {
   /**
    * Renderiza a base escura dos modais com Glassmorphism
    */
+  private modalDismissCleanup: (() => void) | null = null;
+  private activeModalCleanup: (() => void) | null = null;
+  private closeModalTimer: ReturnType<typeof setTimeout> | null = null;
+
   private renderModalOverlay(): void {
     const portal = document.getElementById('orcamento-modal-portal');
     if (!portal) return;
+
+    if (this.closeModalTimer) {
+      clearTimeout(this.closeModalTimer);
+      this.closeModalTimer = null;
+    }
+
+    if (this.activeModalCleanup) {
+      try {
+        this.activeModalCleanup();
+      } catch (_) {}
+      this.activeModalCleanup = null;
+    }
+
+    if (this.modalDismissCleanup) {
+      this.modalDismissCleanup();
+      this.modalDismissCleanup = null;
+    }
 
     portal.innerHTML = `
       <div id="modal-overlay" class="fixed inset-0 p-4 overflow-y-auto bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center opacity-0 transition-opacity duration-200">
@@ -3513,6 +3667,14 @@ export class OrcamentosPage {
         </div>
       </div>
     `;
+
+    const overlayEl = document.getElementById('modal-overlay');
+    if (overlayEl) {
+      this.modalDismissCleanup = attachModalDismiss({
+        overlay: overlayEl,
+        onClose: () => this.closeModal()
+      });
+    }
 
     // Ativa animações de entrada
     setTimeout(() => {
@@ -3531,6 +3693,16 @@ export class OrcamentosPage {
    * Fecha os modais com animações
    */
   private closeModal(): void {
+    if (this.activeModalCleanup) {
+      try {
+        this.activeModalCleanup();
+      } catch (_) {}
+      this.activeModalCleanup = null;
+    }
+    if (this.modalDismissCleanup) {
+      this.modalDismissCleanup();
+      this.modalDismissCleanup = null;
+    }
     const overlay = document.getElementById('modal-overlay');
     const content = document.getElementById('modal-content-container');
     if (overlay && content) {
@@ -3538,7 +3710,11 @@ export class OrcamentosPage {
       overlay.classList.add('opacity-0');
       content.classList.remove('scale-100');
       content.classList.add('scale-95');
-      setTimeout(() => {
+      if (this.closeModalTimer) {
+        clearTimeout(this.closeModalTimer);
+      }
+      this.closeModalTimer = setTimeout(() => {
+        this.closeModalTimer = null;
         const portal = document.getElementById('orcamento-modal-portal');
         if (portal) portal.innerHTML = '';
       }, 200);
@@ -3615,6 +3791,7 @@ export class OrcamentosPage {
    * Limpeza de listeners e conexões realtime ao fechar ou transicionar a página
    */
   public destroy(): void {
+    this.closeModal();
     if (this.realtimeChannel) {
       try {
         supabase.removeChannel(this.realtimeChannel);
@@ -3632,6 +3809,7 @@ export class OrcamentosPage {
    */
   public aplicarBuscaGlobal(termo: string): void {
     this.buscaTermo = termo;
+    this.salvarFiltrosSessao();
     this.render();
     const searchInput = document.getElementById('input-busca-orcamento') as HTMLInputElement;
     if (searchInput) {
@@ -3731,16 +3909,19 @@ export class OrcamentosPage {
 
       const parts = dataLembreteRaw.split('/');
       const dataLembrete = `${parts[2]}-${parts[1]}-${parts[0]}`; // Converte para YYYY-MM-DD para o banco
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
 
-      try {
-        await OrcamentosService.createReminder(id, this.user.id, dataLembrete, periodo, descricao);
+      await withButtonLoading(submitBtn, '⏳ Agendando...', async () => {
+        try {
+          await OrcamentosService.createReminder(id, this.user.id, dataLembrete, periodo, descricao);
 
-        this.showToast('Lembrete agendado com sucesso!', 'success');
-        this.closeModal();
+          this.showToast('Lembrete agendado com sucesso!', 'success');
+          this.closeModal();
 
-      } catch (err: any) {
-        showCustomAlert(`Erro ao agendar lembrete:\n\n${err.message || err}`, 'Erro de Agendamento');
-      }
+        } catch (err: any) {
+          showCustomAlert(`Erro ao agendar lembrete:\n\n${err.message || err}`, 'Erro de Agendamento');
+        }
+      });
     });
   }
 
@@ -3842,36 +4023,39 @@ export class OrcamentosPage {
         }
       }
 
-      try {
-        orc.status = 'CONCLUIDO';
-        orc.subStatus = 'DESISTENCIA';
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Registrando...', async () => {
+        try {
+          orc.status = 'CONCLUIDO';
+          orc.subStatus = 'DESISTENCIA';
 
-        // 1. Salvar no histórico das notas de negociação
-        const timestamp = new Date().toLocaleString('pt-BR');
-        const registroDesistencia = `[Desistência em ${timestamp}] Motivo: ${motivoFinal}`;
-        orc.notasNegociacao = orc.notasNegociacao 
-          ? `${registroDesistencia}\n----------------------------------\n${orc.notasNegociacao}`
-          : registroDesistencia;
+          // 1. Salvar no histórico das notas de negociação
+          const timestamp = new Date().toLocaleString('pt-BR');
+          const registroDesistencia = `[Desistência em ${timestamp}] Motivo: ${motivoFinal}`;
+          orc.notasNegociacao = orc.notasNegociacao 
+            ? `${registroDesistencia}\n----------------------------------\n${orc.notasNegociacao}`
+            : registroDesistencia;
 
-        // 2. Adicionar como tag visual no card
-        const tagMotivo = `Desistência: ${motivoFinal}`;
-        // Limpar tags anteriores que comecem com "Desistência:" para não duplicar
-        orc.tags = orc.tags.filter(t => !t.startsWith('Desistência:'));
-        orc.tags.push(tagMotivo);
+          // 2. Adicionar como tag visual no card
+          const tagMotivo = `Desistência: ${motivoFinal}`;
+          // Limpar tags anteriores que comecem com "Desistência:" para não duplicar
+          orc.tags = orc.tags.filter(t => !t.startsWith('Desistência:'));
+          orc.tags.push(tagMotivo);
 
-        const success = await this.persistOrcamento(orc);
-        if (success) {
-          this.showToast('Orçamento marcado como desistência com sucesso!', 'success');
-          this.closeModal();
-          await this.loadOrcamentos();
-          this.render();
-        } else {
-          throw new Error('Erro ao salvar no banco de dados.');
+          const success = await this.persistOrcamento(orc);
+          if (success) {
+            this.showToast('Orçamento marcado como desistência com sucesso!', 'success');
+            this.closeModal();
+            await this.loadOrcamentos();
+            this.render();
+          } else {
+            throw new Error('Erro ao salvar no banco de dados.');
+          }
+
+        } catch (err: any) {
+          showCustomAlert(`Erro ao registrar desistência:\n\n${err.message || err}`, 'Erro de Registro');
         }
-
-      } catch (err: any) {
-        showCustomAlert(`Erro ao registrar desistência:\n\n${err.message || err}`, 'Erro de Registro');
-      }
+      });
     });
   }
 
@@ -3924,10 +4108,9 @@ export class OrcamentosPage {
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const motivo = inputMotivo ? inputMotivo.value.trim() : '';
-
-      try {
-        const res = await OrcamentosService.reabrirOrcamento(orc.id, motivo, this.perfil);
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Confirmando...', async () => {
+        const res = await OrcamentosService.reabrirOrcamento(orc.id, inputMotivo ? inputMotivo.value.trim() : '', this.perfil);
         if (res.success) {
           this.showToast('Orçamento reaberto com sucesso e movido para Em Andamento!', 'success');
           this.closeModal();
@@ -3940,9 +4123,9 @@ export class OrcamentosPage {
           }
           this.render();
         }
-      } catch (err: any) {
+      }).catch((err: any) => {
         showCustomAlert(`Erro ao reabrir orçamento:\n\n${err.message || err}`, 'Erro na Reabertura');
-      }
+      });
     });
   }
 }

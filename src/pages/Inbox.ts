@@ -7,6 +7,7 @@ import { NewMessageModal } from '../components/inbox/NewMessageModal';
 import { EscalaView } from '../components/inbox/EscalaView';
 import { CalendarView } from '../components/inbox/CalendarView';
 import { AlertsFeed } from '../components/inbox/AlertsFeed';
+import { escapeHtml } from '../utils/textHelper';
 import './Inbox.css';
 
 
@@ -40,6 +41,7 @@ export class InboxPage {
   // Global settings
   private prazoReembolsoDias: number = 3;
   private calendarViagemEvents: AlertItem[] = [];
+  private searchDebounceTimer: any = null;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -344,6 +346,10 @@ export class InboxPage {
    * Destroy page elements if necessary
    */
   public destroy(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
     if (this.realtimeChannel) {
       try {
         supabase.removeChannel(this.realtimeChannel);
@@ -363,6 +369,10 @@ export class InboxPage {
     if ((this as any)._onSwitchInboxTabBound) {
       window.removeEventListener('paxflow-switch-inbox-tab', (this as any)._onSwitchInboxTabBound);
       (this as any)._onSwitchInboxTabBound = null;
+    }
+    if ((this as any)._onGlobalSearchInboxBound) {
+      window.removeEventListener('paxflow-global-search-submit', (this as any)._onGlobalSearchInboxBound);
+      (this as any)._onGlobalSearchInboxBound = null;
     }
   }
 
@@ -1111,7 +1121,8 @@ export class InboxPage {
                     <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-400">
                       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                     </span>
-                    <input id="inbox-search-input" type="text" placeholder="Buscar mensagens, passageiros ou destinos..." value="${this.searchQuery}" class="w-full text-xs font-semibold pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 transition" />
+                    <input id="inbox-search-input" type="text" placeholder="Buscar mensagens, passageiros ou destinos..." value="${escapeHtml(this.searchQuery)}" class="w-full h-[42px] text-xs font-semibold pl-10 pr-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 transition" />
+                    <button id="btn-limpar-busca-inbox" type="button" title="Limpar busca" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-rose-500 font-black text-xs cursor-pointer ${this.searchQuery?.trim() ? '' : 'hidden'}">✕</button>
                   </div>
 
                   <div class="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end shrink-0">
@@ -1130,18 +1141,20 @@ export class InboxPage {
                     </button>
                     
                     <!-- Counter info -->
-                    <div class="text-[11px] font-extrabold text-slate-500 dark:text-slate-400 whitespace-nowrap bg-slate-100 dark:bg-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200/40 dark:border-slate-800/40">
+                    <div id="inbox-results-counter" class="text-[11px] font-extrabold text-slate-500 dark:text-slate-400 whitespace-nowrap bg-slate-100 dark:bg-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200/40 dark:border-slate-800/40">
                       Mostrando ${this.filteredAlerts.length} de ${this.alerts.length}
                     </div>
                   </div>
                 </div>
 
-                ${this.currentView === 'list' ? `
-                  ${this.alertsFeed.render()}
-                ` : `
-                  <!-- Calendar View Container -->
-                  ${this.calendarView.render()}
-                `}
+                <div id="inbox-feed-container">
+                  ${this.currentView === 'list' ? `
+                    ${this.alertsFeed.render()}
+                  ` : `
+                    <!-- Calendar View Container -->
+                    ${this.calendarView.render()}
+                  `}
+                </div>
               `}
 
         </main>
@@ -1188,6 +1201,23 @@ export class InboxPage {
     window.addEventListener('paxflow:new-message', (this as any)._onRealtimeInboxBound);
 
     window.removeEventListener('paxflow-switch-inbox-tab', (this as any)._onSwitchInboxTabBound);
+
+    window.removeEventListener('paxflow-global-search-submit', (this as any)._onGlobalSearchInboxBound);
+    (this as any)._onGlobalSearchInboxBound = (e: any) => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
+      if (this.activeTab === 'escala') {
+        this.activeTab = 'ativos';
+      }
+      const termo = String(e.detail?.termo || '').trim();
+      this.searchQuery = termo;
+      this.applyFilters();
+      this.render();
+      this.setupEventListeners();
+    };
+    window.addEventListener('paxflow-global-search-submit', (this as any)._onGlobalSearchInboxBound);
     (this as any)._onSwitchInboxTabBound = (e: any) => {
       if (e.detail?.tab) {
         this.activeTab = e.detail.tab;
@@ -1197,9 +1227,17 @@ export class InboxPage {
     };
     window.addEventListener('paxflow-switch-inbox-tab', (this as any)._onSwitchInboxTabBound);
 
+    const clearSearchDebounce = () => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
+    };
+
     // 0. Top Header Tabs & Mobile Pills (Navegação Principal do Inbox)
     const topTabLista = document.getElementById('inbox-top-tab-lista');
     topTabLista?.addEventListener('click', () => {
+      clearSearchDebounce();
       if (this.activeTab === 'escala') this.activeTab = 'ativos';
       this.currentView = 'list';
       this.applyFilters();
@@ -1209,6 +1247,7 @@ export class InboxPage {
 
     const topTabCalendario = document.getElementById('inbox-top-tab-calendario');
     topTabCalendario?.addEventListener('click', () => {
+      clearSearchDebounce();
       if (this.activeTab === 'escala') this.activeTab = 'ativos';
       this.currentView = 'calendar';
       this.applyFilters();
@@ -1218,6 +1257,7 @@ export class InboxPage {
 
     const topTabEscala = document.getElementById('inbox-top-tab-escala');
     topTabEscala?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'escala';
       this.render();
       this.setupEventListeners();
@@ -1225,6 +1265,7 @@ export class InboxPage {
 
     const mobilePillEscala = document.getElementById('mobile-pill-escala');
     mobilePillEscala?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'escala';
       this.render();
       this.setupEventListeners();
@@ -1233,6 +1274,7 @@ export class InboxPage {
     // 1. Folders click listeners
     const folderAtivos = document.getElementById('folder-ativos');
     folderAtivos?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'ativos';
       this.applyFilters();
       this.render();
@@ -1241,6 +1283,7 @@ export class InboxPage {
 
     const folderEnviadas = document.getElementById('folder-enviadas');
     folderEnviadas?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'enviadas';
       this.applyFilters();
       this.render();
@@ -1249,6 +1292,7 @@ export class InboxPage {
 
     const folderDecisoes = document.getElementById('folder-decisoes');
     folderDecisoes?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'decisoes';
       this.applyFilters();
       this.render();
@@ -1262,6 +1306,7 @@ export class InboxPage {
 
     const folderArquivados = document.getElementById('folder-arquivados');
     folderArquivados?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'arquivados';
       this.applyFilters();
       this.render();
@@ -1270,6 +1315,7 @@ export class InboxPage {
 
     const folderTodos = document.getElementById('folder-todos');
     folderTodos?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'todos';
       this.applyFilters();
       this.render();
@@ -1279,6 +1325,7 @@ export class InboxPage {
     // Mobile folders click listeners
     const mobileFolderAtivos = document.getElementById('mobile-folder-ativos');
     mobileFolderAtivos?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'ativos';
       this.applyFilters();
       this.render();
@@ -1287,6 +1334,7 @@ export class InboxPage {
 
     const mobileFolderEnviadas = document.getElementById('mobile-folder-enviadas');
     mobileFolderEnviadas?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'enviadas';
       this.applyFilters();
       this.render();
@@ -1295,6 +1343,7 @@ export class InboxPage {
 
     const mobileFolderDecisoes = document.getElementById('mobile-folder-decisoes');
     mobileFolderDecisoes?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'decisoes';
       this.applyFilters();
       this.render();
@@ -1303,6 +1352,7 @@ export class InboxPage {
 
     const mobileFolderArquivados = document.getElementById('mobile-folder-arquivados');
     mobileFolderArquivados?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'arquivados';
       this.applyFilters();
       this.render();
@@ -1311,6 +1361,7 @@ export class InboxPage {
 
     const mobileFolderTodos = document.getElementById('mobile-folder-todos');
     mobileFolderTodos?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.activeTab = 'todos';
       this.applyFilters();
       this.render();
@@ -1330,41 +1381,71 @@ export class InboxPage {
     // 2. Admin filter selector listener
     const adminSelect = document.getElementById('admin-consultant-select') as HTMLSelectElement;
     adminSelect?.addEventListener('change', () => {
+      clearSearchDebounce();
       this.selectedConsultantFilter = adminSelect.value;
       this.applyFilters();
       this.render();
       this.setupEventListeners();
     });
 
-    // 3. Search keyup input listener
+    // 3. Search input listener com debounce (sem perder foco/scroll)
     const searchInput = document.getElementById('inbox-search-input') as HTMLInputElement;
+    const atualizarFeedBusca = () => {
+      this.applyFilters();
+      const feedContainer = document.getElementById('inbox-feed-container');
+      const counterEl = document.getElementById('inbox-results-counter');
+      if (feedContainer) {
+        feedContainer.innerHTML = this.currentView === 'list' ? this.alertsFeed.render() : this.calendarView.render();
+        if (this.currentView === 'list') {
+          this.alertsFeed.setupEventListeners();
+        } else {
+          this.calendarView.setupEventListeners();
+        }
+      }
+      if (counterEl) {
+        counterEl.textContent = `Mostrando ${this.filteredAlerts.length} de ${this.alerts.length}`;
+      }
+    };
     searchInput?.addEventListener('input', () => {
       this.searchQuery = searchInput.value;
-      this.applyFilters();
-      this.render();
-      this.setupEventListeners();
-      
-      // Keep cursor at end of input
-      const input = document.getElementById('inbox-search-input') as HTMLInputElement;
-      if (input) {
-        input.focus();
-        input.setSelectionRange(input.value.length, input.value.length);
+      document.getElementById('btn-limpar-busca-inbox')?.classList.toggle('hidden', !this.searchQuery.trim());
+      if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = setTimeout(() => {
+        this.searchDebounceTimer = null;
+        atualizarFeedBusca();
+      }, 250);
+    });
+    document.getElementById('btn-limpar-busca-inbox')?.addEventListener('click', () => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
       }
+      this.searchQuery = '';
+      if (searchInput) searchInput.value = '';
+      document.getElementById('btn-limpar-busca-inbox')?.classList.add('hidden');
+      atualizarFeedBusca();
+      searchInput?.focus();
     });
 
     // 4. View Switcher Toggle listeners
     document.getElementById('toggle-unread-filter-btn')?.addEventListener('click', () => {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
       this.onlyUnreadFilter = !this.onlyUnreadFilter;
       this.applyFilters();
       this.render();
       this.setupEventListeners();
     });
     document.getElementById('view-list-btn')?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.currentView = 'list';
       this.render();
       this.setupEventListeners();
     });
     document.getElementById('view-calendar-btn')?.addEventListener('click', () => {
+      clearSearchDebounce();
       this.currentView = 'calendar';
       this.render();
       this.setupEventListeners();
@@ -1381,6 +1462,7 @@ export class InboxPage {
         e.stopPropagation();
         const cat = (btn as HTMLElement).dataset.filterCategory;
         if (cat) {
+          clearSearchDebounce();
           if (cat === 'escala') {
             this.activeTab = 'escala';
             this.categoryFilter = 'todos';
@@ -1511,39 +1593,9 @@ export class InboxPage {
    * Premium Toast Notification system
    */
   private showToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
-    let finalMessage = message;
-    if (err) {
-      const translator = (window as any).traduzirErro;
-      const translated = translator ? translator(err) : (err.message || err);
-      if (translated && !message.includes(translated)) {
-        finalMessage = `${message} Detalhes: ${translated}`;
-      }
-    }
-    const translatedMessage = (window as any).traduzirErro ? (window as any).traduzirErro(finalMessage) : finalMessage;
-    const toast = document.createElement('div');
-    toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-50 transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-    
-    if (type === 'success') {
-      toast.classList.add('bg-indigo-600', 'dark:bg-indigo-600');
-      toast.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> ${translatedMessage}`;
-    } else {
-      toast.classList.add('bg-rose-500');
-      toast.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg> ${translatedMessage}`;
-    }
-
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      toast.className = toast.className.replace('translate-y-10 opacity-0', 'translate-y-0 opacity-100');
-    }, 10);
-
-    const duration = type === 'success' ? 3000 : 5500;
-    setTimeout(() => {
-      toast.className = toast.className.replace('translate-y-0 opacity-100', 'translate-y-10 opacity-0');
-      setTimeout(() => {
-        toast.remove();
-      }, 300);
-    }, duration);
+    void import('../services/dialog').then(({ showPaxFlowToast }) => {
+      showPaxFlowToast(message, type, err);
+    });
   }
 }
 

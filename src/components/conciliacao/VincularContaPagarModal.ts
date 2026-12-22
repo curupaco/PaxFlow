@@ -1,9 +1,11 @@
 import { ExtratoTransacao, ConciliacaoService } from '../../services/conciliacaoService';
 import { FinContaPagar } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 export class VincularContaPagarModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static transacao: ExtratoTransacao | null = null;
   private static contas: FinContaPagar[] = [];
   private static contaSelecionadaId: string | null = null;
@@ -113,7 +115,14 @@ export class VincularContaPagarModal {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-vincular-conta-pagar-overlay')?.remove();
     document.body.appendChild(this.overlay);
+    this.modalDismissCleanup = attachModalDismiss({
+      overlay: this.overlay,
+      onClose: () => this.fechar()
+    });
 
     setTimeout(() => {
       this.overlay?.classList.remove('opacity-0');
@@ -277,13 +286,16 @@ export class VincularContaPagarModal {
   }
 
   public static fechar(): void {
-    if (!this.overlay) return;
-    this.overlay.classList.add('opacity-0');
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    const el = this.overlay;
+    this.overlay = null;
+    this.transacao = null;
+    this.contaSelecionadaId = null;
+    if (!el) return;
+    el.classList.add('opacity-0');
     setTimeout(() => {
-      this.overlay?.remove();
-      this.overlay = null;
-      this.transacao = null;
-      this.contaSelecionadaId = null;
+      el.remove();
     }, 200);
   }
 }

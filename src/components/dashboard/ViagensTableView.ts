@@ -18,6 +18,7 @@ export interface ViagensTableViewContext {
   settings: any;
   consultores: any[];
   buscaTermo: string;
+  hasActiveFilters?: boolean;
   sortField: string;
   sortDirection: 'asc' | 'desc';
   isTodosReembolsosConcluidos: (viagem: any) => boolean;
@@ -43,6 +44,8 @@ export interface ViagensTableViewHandlers {
   onOpenRiskScore: (tripId: string) => void;
   onStatusChange: (tripId: string, newStatus: string, oldStatus: string, selectEl: HTMLSelectElement) => void;
   onShareMobile: (tripId: string) => void;
+  onResetFilters?: () => void;
+  onNovaViagem?: () => void;
 }
 
 export class ViagensTableView {
@@ -56,6 +59,17 @@ export class ViagensTableView {
           <div class="text-slate-300 dark:text-slate-700 text-5xl">✈️</div>
           <h3 class="text-sm font-black text-slate-800 dark:text-slate-100 uppercase tracking-wide">Nenhuma venda operacional localizada</h3>
           <p class="text-xs text-slate-400 dark:text-slate-400 font-medium max-w-sm">Tente limpar os filtros de data, alterar o termo de busca ou selecionar outra aba de status.</p>
+          <div class="pt-1">
+            ${ctx.hasActiveFilters ? `
+              <button id="btn-empty-limpar-filtros" type="button" class="h-[42px] px-4 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 font-extrabold text-xs uppercase tracking-wider rounded-xl border border-indigo-200 dark:border-indigo-800 transition cursor-pointer">
+                Limpar filtros
+              </button>
+            ` : (ctx.perfil?.role === 'admin' || ctx.settings?.permitirConsultorCriarViagem || ctx.settings?.permitir_consultor_criar_viagem) ? `
+              <button id="btn-empty-nova-viagem" type="button" class="h-[42px] px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md shadow-indigo-600/15 transition active:scale-95 cursor-pointer">
+                + Nova Viagem
+              </button>
+            ` : ''}
+          </div>
         </div>
       `;
     }
@@ -68,7 +82,7 @@ export class ViagensTableView {
 
       <!-- Desktop View: Table Layout (Hidden on mobile portrait) -->
       <div class="hidden md:flex bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden flex-1 flex-col min-h-0 scroll-indicator-fade">
-        <div class="overflow-auto flex-1 min-h-0 custom-scrollbar pb-1">
+        <div class="overflow-auto md:max-h-[calc(100vh-240px)] flex-1 min-h-0 custom-scrollbar pb-1">
           <table class="w-full text-left border-collapse min-w-[1000px]">
             <thead>
               <tr class="bg-slate-50 dark:bg-slate-950 text-[9px] uppercase tracking-widest font-black text-slate-400 border-b border-slate-100 dark:border-slate-800 sticky top-0 z-10 shadow-xs">
@@ -548,6 +562,13 @@ Atual: ${sla.alert ? sla.text : (isViagemReembolso && todosConcluidos ? 'Reembol
    * Vincula todos os ouvintes de eventos da tabela e dos cards mobile
    */
   public static attachTableEvents(container: HTMLElement, handlers: ViagensTableViewHandlers): void {
+    container.querySelector('#btn-empty-limpar-filtros')?.addEventListener('click', () => {
+      handlers.onResetFilters?.();
+    });
+    container.querySelector('#btn-empty-nova-viagem')?.addEventListener('click', () => {
+      handlers.onNovaViagem?.();
+    });
+
     // 1. Clique nos cabeçalhos para ordenação de colunas
     container.querySelectorAll('.btn-sort-column').forEach(btn => {
       btn.addEventListener('click', () => {

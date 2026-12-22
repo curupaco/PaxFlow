@@ -5,7 +5,8 @@ import { SendTemplateMessageModal } from '../components/dashboard/SendTemplateMe
 import { renderHelpIcon } from '../utils/helpHelper';
 import { UpsellEngineService } from '../services/upsellEngineService';
 import { isNextTripEnabled } from '../utils/featureFlags';
-import { showCustomAlert, showCustomConfirm } from '../services/dialog';
+import { showCustomAlert, showCustomConfirm, showPaxFlowToast } from '../services/dialog';
+import { attachModalDismiss, withButtonLoading } from '../utils/modalHelper';
 import { debounce } from '../utils/textHelper';
 
 export class NextTripPage {
@@ -29,11 +30,13 @@ export class NextTripPage {
   // Seleção e Ações em Lote
   private oportunidadesSelecionadas: Set<string> = new Set();
   private limiteExibicao: number = 20;
+  private isDestroyed: boolean = false;
 
 
   constructor(container: HTMLElement) {
     this.container = container;
     this.debouncedSearch = debounce((val: string) => {
+      if (this.isDestroyed || !document.body.contains(this.container)) return;
       this.filterBusca = val;
       this.limiteExibicao = 20;
       this.render();
@@ -307,7 +310,7 @@ export class NextTripPage {
           </div>
 
           <div class="flex items-center gap-2">
-            <button id="btn-recarregar-next-trip" class="h-10 px-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-extrabold text-xs rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition">
+            <button id="btn-recarregar-next-trip" class="h-[42px] px-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-extrabold text-xs rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition cursor-pointer">
               <span>🔄 Recalcular</span>
             </button>
           </div>
@@ -328,7 +331,8 @@ export class NextTripPage {
               </div>
               <div class="text-2xl font-black text-slate-800 dark:text-white">${totalOps}</div>
               <span class="text-[10px] text-slate-400 font-medium">Clientes monitorados na janela de recompra</span>
-              <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 rounded-3xl shadow-sm border-l-4 border-l-emerald-500">
+            </div>
+            <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-5 rounded-3xl shadow-sm border-l-4 border-l-emerald-500">
               <div class="flex items-center justify-between text-slate-400 mb-2">
                 <span class="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Alto Potencial</span>
                 <span class="text-lg">🔥</span>
@@ -444,6 +448,7 @@ export class NextTripPage {
                   ✕
                 </button>
               </div>
+            </div>
           ` : ''}
 
           <!-- LISTAGEM DE CARDS DE OPORTUNIDADES -->
@@ -770,10 +775,13 @@ export class NextTripPage {
     });
 
     // Botão recarregar
-    this.container.querySelector('#btn-recarregar-next-trip')?.addEventListener('click', async () => {
-      await this.loadData();
-      this.render();
-      this.setupEventListeners();
+    const btnRecarregar = this.container.querySelector('#btn-recarregar-next-trip') as HTMLButtonElement | null;
+    btnRecarregar?.addEventListener('click', async () => {
+      await withButtonLoading(btnRecarregar, 'Recalculando...', async () => {
+        await this.loadData();
+        this.render();
+        this.setupEventListeners();
+      });
     });
 
     // Auditoria de cada cliente
@@ -788,41 +796,31 @@ export class NextTripPage {
       });
     });
 
-    // Eventos dos cards
+    // Eventos dos cards (não aplica snooze prematuro antes de concluir ação)
     this.container.querySelectorAll('.btn-next-trip-orc').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
+      btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const cId = btn.getAttribute('data-cliente-id');
         const op = this.oportunidades.find(o => o.clienteId === cId);
         if (op) {
-          try {
-            await NextTripEngineService.aplicarSnoozeAbordagem(op.clienteId, 30);
-          } catch (err) {
-            console.error('Falha ao registrar snooze de orçamento:', err);
-          }
           window.location.hash = `#orcamentos?novo=true&cliente_id=${op.clienteId}&destino=${encodeURIComponent(op.destinoRecomendado)}`;
         }
       });
     });
 
     this.container.querySelectorAll('.btn-next-trip-wsp').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
+      btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const cId = btn.getAttribute('data-cliente-id');
         const op = this.oportunidades.find(o => o.clienteId === cId);
         if (op) {
-          try {
-            await NextTripEngineService.aplicarSnoozeAbordagem(op.clienteId, 30);
-          } catch (err) {
-            console.error('Falha ao registrar snooze de whatsapp:', err);
-          }
           SendTemplateMessageModal.open({
             clienteNome: op.clienteNome,
             clienteTelefone: op.clienteTelefone || '',
             destino: op.destinoRecomendado,
             consultorNome: op.consultorNome,
             showToast: (msg, type) => {
-              if (type === 'error') console.error(msg);
+              showPaxFlowToast(msg, type === 'error' ? 'error' : 'success');
             }
           });
         }
@@ -855,6 +853,8 @@ export class NextTripPage {
   /**
    * Abre o Modal Explicativo dos 5 Vetores (Auditoria e Transparência do Motor)
    */
+  private modalCleanups: Array<() => void> = [];
+
   private openAlgoritmoModal(): void {
     let portal = document.getElementById('next-trip-algoritmo-modal-portal');
     if (!portal) {
@@ -983,9 +983,19 @@ export class NextTripPage {
       </div>
     `;
 
+    let cleanupDismiss: (() => void) | null = null;
     const closeModal = () => {
+      cleanupDismiss?.();
+      cleanupDismiss = null;
       if (portal) portal.innerHTML = '';
+      this.modalCleanups = this.modalCleanups.filter(fn => fn !== closeModal);
     };
+
+    const overlayAlg = portal.firstElementChild as HTMLElement | null;
+    if (overlayAlg) {
+      cleanupDismiss = attachModalDismiss({ overlay: overlayAlg, onClose: closeModal });
+      this.modalCleanups.push(closeModal);
+    }
 
     portal.querySelector('#btn-close-algoritmo-modal')?.addEventListener('click', closeModal);
     portal.querySelector('#btn-close-algoritmo-modal-footer')?.addEventListener('click', closeModal);
@@ -1085,9 +1095,21 @@ export class NextTripPage {
       </div>
     `;
 
-    portal.querySelector('#btn-close-auditoria-modal')?.addEventListener('click', () => {
+    let cleanupAudit: (() => void) | null = null;
+    const closeAudit = () => {
+      cleanupAudit?.();
+      cleanupAudit = null;
       if (portal) portal.innerHTML = '';
-    });
+      this.modalCleanups = this.modalCleanups.filter(fn => fn !== closeAudit);
+    };
+
+    const overlayAudit = portal.firstElementChild as HTMLElement | null;
+    if (overlayAudit) {
+      cleanupAudit = attachModalDismiss({ overlay: overlayAudit, onClose: closeAudit });
+      this.modalCleanups.push(closeAudit);
+    }
+
+    portal.querySelector('#btn-close-auditoria-modal')?.addEventListener('click', closeAudit);
   }
 
   private renderAuthError(msg: string): void {
@@ -1103,6 +1125,11 @@ export class NextTripPage {
    * Destrutor da página para limpeza de referências e eventos ao transicionar rotas
    */
   public destroy(): void {
+    this.isDestroyed = true;
+    [...this.modalCleanups].forEach(fn => {
+      try { fn(); } catch (_) {}
+    });
+    this.modalCleanups = [];
     this.oportunidades = [];
     this.clientes = [];
     this.viagens = [];

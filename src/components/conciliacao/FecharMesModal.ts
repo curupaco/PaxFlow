@@ -1,8 +1,10 @@
 import { ConciliacaoService, ExtratoTransacao } from '../../services/conciliacaoService';
 import { showCustomAlert } from '../../services/dialog';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 export class FecharMesModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static onSucessoCallback: (() => void) | null = null;
   private static transacoesCache: ExtratoTransacao[] | null = null;
 
@@ -71,6 +73,9 @@ export class FecharMesModal {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-fechar-mes-overlay')?.remove();
     document.body.appendChild(this.overlay);
 
     requestAnimationFrame(() => {
@@ -79,6 +84,16 @@ export class FecharMesModal {
     });
 
     this.setupEvents();
+    if (this.overlay) {
+      this.modalDismissCleanup = attachModalDismiss({
+        overlay: this.overlay,
+        onClose: () => this.fechar(),
+        hasUnsavedChanges: () => {
+          const obs = (document.getElementById('input-fechar-obs') as HTMLTextAreaElement | null)?.value?.trim();
+          return Boolean(obs);
+        }
+      });
+    }
   }
 
   private static async atualizarResumoCompetencia(anoMes: string): Promise<void> {
@@ -182,12 +197,15 @@ export class FecharMesModal {
   }
 
   public static fechar(): void {
-    if (this.overlay) {
-      this.overlay.classList.add('opacity-0');
-      document.getElementById('modal-fechar-mes-card')?.classList.add('scale-95');
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    const el = this.overlay;
+    this.overlay = null;
+    if (el) {
+      el.classList.add('opacity-0');
+      el.querySelector('#modal-fechar-mes-card')?.classList.add('scale-95');
       setTimeout(() => {
-        this.overlay?.remove();
-        this.overlay = null;
+        el.remove();
       }, 250);
     }
   }

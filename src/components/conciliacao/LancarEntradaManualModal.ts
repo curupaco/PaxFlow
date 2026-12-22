@@ -3,9 +3,11 @@ import { FinPlanoContasService } from '../../services/finPlanoContasService';
 import { FinContaBancaria, OrigemTipoEntradaBancaria } from '../../types';
 import { showCustomAlert } from '../../services/dialog';
 import { escapeHtml } from '../../utils/textHelper';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 export class LancarEntradaManualModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static contas: FinContaBancaria[] = [];
   private static salvando: boolean = false;
   private static onSucessoCallback: ((entradaCriada?: ExtratoTransacao, abrirVinculo?: boolean) => void) | null = null;
@@ -107,6 +109,9 @@ export class LancarEntradaManualModal {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-lancar-entrada-overlay')?.remove();
     document.body.appendChild(this.overlay);
     requestAnimationFrame(() => {
       this.overlay?.classList.remove('opacity-0');
@@ -114,6 +119,23 @@ export class LancarEntradaManualModal {
     });
 
     this.setupEvents();
+    if (this.overlay) {
+      this.modalDismissCleanup = attachModalDismiss({
+        overlay: this.overlay,
+        onClose: () => {
+          if (this.salvando) return;
+          this.fechar();
+        },
+        hasUnsavedChanges: () => {
+          if (this.salvando) return false;
+          const val = Number((document.getElementById('input-manual-valor') as HTMLInputElement | null)?.value || 0);
+          const pag = (document.getElementById('input-manual-pagador') as HTMLInputElement | null)?.value?.trim();
+          const desc = (document.getElementById('input-manual-descricao') as HTMLInputElement | null)?.value?.trim();
+          const doc = (document.getElementById('input-manual-documento') as HTMLInputElement | null)?.value?.trim();
+          return val > 0 || Boolean(pag || desc || doc);
+        }
+      });
+    }
   }
 
   private static setupEvents(): void {
@@ -192,13 +214,16 @@ export class LancarEntradaManualModal {
   }
 
   public static fechar(): void {
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
     this.salvando = false;
-    if (this.overlay) {
-      this.overlay.classList.add('opacity-0');
-      document.getElementById('modal-lancar-entrada-card')?.classList.add('scale-95');
+    const el = this.overlay;
+    this.overlay = null;
+    if (el) {
+      el.classList.add('opacity-0');
+      el.querySelector('#modal-lancar-entrada-card')?.classList.add('scale-95');
       setTimeout(() => {
-        this.overlay?.remove();
-        this.overlay = null;
+        el.remove();
       }, 250);
     }
   }

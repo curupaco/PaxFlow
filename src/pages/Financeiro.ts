@@ -19,7 +19,8 @@ import { renderHelpIcon } from '../utils/helpHelper';
 import { ConciliacaoPage } from './Conciliacao';
 import { podeAcessarFinanceiro } from '../utils/permissaoFinanceiro';
 import { attachCurrencyMask, parsePastedCurrency } from '../utils/masks';
-import { gerarCsvContasPagar } from '../utils/csvFormatHelper';
+import { gerarCsvContasPagar, gerarCsvDreConsolidado } from '../utils/csvFormatHelper';
+import { attachModalDismiss } from '../utils/modalHelper';
 
 export type FinSubView = 'contas' | 'fluxo' | 'conciliacao' | 'plano';
 
@@ -131,6 +132,8 @@ export class FinanceiroPage {
   }
 
   public async setSubView(sub: string): Promise<void> {
+    clearTimeout((this as any)._buscaTimeout);
+    (this as any)._buscaTimeout = null;
     const mudou = this.definirSubViewPorSlug(sub);
     if (mudou) {
       await this.carregarDadosAbaAtiva();
@@ -163,6 +166,7 @@ export class FinanceiroPage {
   }
 
   public destroy(): void {
+    clearTimeout((this as any)._buscaTimeout);
     if (this.conciliacaoInstance && typeof (this.conciliacaoInstance as any).destroy === 'function') {
       (this.conciliacaoInstance as any).destroy();
     }
@@ -592,6 +596,7 @@ export class FinanceiroPage {
       Boolean(this.filtros.tipoCustoId) || 
       Boolean(this.filtros.categoriaId) || 
       (this.filtros.meses && this.filtros.meses.length > 1) ||
+      (this.filtros.ano !== undefined && this.filtros.ano !== new Date().getFullYear()) ||
       Boolean(this.filtros.buscaFavorecido?.trim()) ||
       qtdFiltrosAvancados > 0;
 
@@ -637,14 +642,19 @@ export class FinanceiroPage {
                   ✕ Limpar Filtros
                 </button>
               ` : ''}
-              <button id="btn-exportar-csv-tabela" class="h-[42px] px-3.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-1 border border-slate-200/60 dark:border-slate-700">
-                📥 Exportar CSV
-              </button>
             </div>
           </div>
 
-          <!-- Campos de Filtro (Mês, Status, Tipo, Categoria, Busca) -->
-          <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <!-- Campos de Filtro (Mês/Ano, Status, Tipo, Categoria, Busca) -->
+          <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+            <div>
+              <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Ano</label>
+              <select id="select-filtro-ano" ${this.filtros.status === 'atrasado' ? 'disabled' : ''} class="w-full h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-60">
+                ${[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map(a => `
+                  <option value="${a}" ${(this.filtros.ano || new Date().getFullYear()) === a ? 'selected' : ''}>${a}</option>
+                `).join('')}
+              </select>
+            </div>
             <div class="relative" id="container-filtro-meses">
               <label class="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center justify-between">
                 <span>Meses de Referência</span>
@@ -741,7 +751,7 @@ export class FinanceiroPage {
 
             <div class="col-span-2 sm:col-span-2 lg:col-span-1">
               <label class="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Buscar Favorecido</label>
-              <input id="filtro-busca" type="text" placeholder="Nome do fornecedor..." value="${this.filtros.buscaFavorecido || ''}" class="w-full h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200" />
+              <input id="filtro-busca" type="text" placeholder="Nome do fornecedor..." value="${this.escapeHtml(this.filtros.buscaFavorecido || '')}" class="w-full h-[42px] px-3 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200" />
             </div>
           </div>
 
@@ -759,7 +769,7 @@ export class FinanceiroPage {
               ` : ''}
               ${this.filtros.buscaGeral ? `
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  <span>🔍 "${this.filtros.buscaGeral}"</span>
+                  <span>🔍 "${this.escapeHtml(this.filtros.buscaGeral)}"</span>
                   <button type="button" data-remover-filtro="buscaGeral" class="btn-remover-chip-filtro hover:text-rose-500 font-black cursor-pointer" title="Remover busca geral">✕</button>
                 </span>
               ` : ''}
@@ -1513,7 +1523,7 @@ export class FinanceiroPage {
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                       <span class="text-xs font-black text-rose-600 dark:text-rose-400">${formatarMoeda(c.valor_nominal)}</span>
-                      <button type="button" data-conta-id="${c.id}" class="btn-baixar-do-fluxo px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-sm">
+                      <button type="button" data-id="${c.id}" class="btn-baixar-do-fluxo px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] transition cursor-pointer shadow-sm">
                         ✓ Baixar
                       </button>
                     </div>
@@ -1671,9 +1681,6 @@ export class FinanceiroPage {
               <h3 class="text-sm font-black text-slate-900 dark:text-slate-100 uppercase tracking-wider">Demonstrativo por Tipos de Custo (DRE)</h3>
               <p class="text-xs text-slate-500 dark:text-slate-400">Consolidação orçada vs desembolsada no mês de referência com taxa de realização.</p>
             </div>
-            <button id="btn-exportar-csv" class="h-[42px] px-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1.5">
-              <span>📥</span> Exportar CSV
-            </button>
           </div>
 
           <div class="overflow-x-auto custom-scrollbar">
@@ -1919,6 +1926,8 @@ export class FinanceiroPage {
       btn.addEventListener('click', async () => {
         const tab = btn.getAttribute('data-tab') as any;
         if (tab && tab !== this.activeTab) {
+          clearTimeout((this as any)._buscaTimeout);
+          (this as any)._buscaTimeout = null;
           this.activeTab = tab;
           await this.carregarDadosAbaAtiva();
           this.render();
@@ -2075,15 +2084,39 @@ export class FinanceiroPage {
       this.setupEventListeners();
     });
 
+    const selectAnoEl = this.container.querySelector('#select-filtro-ano') as HTMLSelectElement | null;
+    selectAnoEl?.addEventListener('change', async () => {
+      this.filtros.ano = Number(selectAnoEl.value) || new Date().getFullYear();
+      this.filtros.periodoTipo = 'mes';
+      this.filtros.ignorarMes = false;
+      this.filtros.dataInicio = undefined;
+      this.filtros.dataFim = undefined;
+      await this.carregarDadosAbaAtiva();
+      this.render();
+      this.setupEventListeners();
+    });
+
     const buscaEl = this.container.querySelector('#filtro-busca') as HTMLInputElement;
     buscaEl?.addEventListener('input', () => {
       this.filtros.buscaFavorecido = buscaEl.value;
-      // Debounce rápido
+      const selStart = buscaEl.selectionStart;
+      const selEnd = buscaEl.selectionEnd;
+      // Debounce rápido preservando foco e posição do cursor
       clearTimeout((this as any)._buscaTimeout);
       (this as any)._buscaTimeout = setTimeout(async () => {
+        const estavaFocado = document.activeElement?.id === 'filtro-busca';
         await this.carregarDadosAbaAtiva();
         this.render();
         this.setupEventListeners();
+        if (estavaFocado) {
+          const novoInput = this.container.querySelector('#filtro-busca') as HTMLInputElement | null;
+          if (novoInput) {
+            novoInput.focus();
+            if (selStart !== null && selEnd !== null) {
+              try { novoInput.setSelectionRange(selStart, selEnd); } catch (_) {}
+            }
+          }
+        }
       }, 350);
     });
 
@@ -2210,6 +2243,7 @@ export class FinanceiroPage {
       this.filtros.periodoTipo = 'mes';
       this.filtros.meses = [new Date().getMonth() + 1];
       this.filtros.mes = new Date().getMonth() + 1;
+      this.filtros.ano = new Date().getFullYear();
       this.dropdownMesesAberto = false;
       await this.carregarDadosAbaAtiva();
       this.render();
@@ -2252,14 +2286,8 @@ export class FinanceiroPage {
     this.container.querySelector('#btn-exportar-contas-csv')?.addEventListener('click', () => {
       this.exportarCSV();
     });
-    this.container.querySelector('#btn-exportar-csv-tabela')?.addEventListener('click', () => {
-      this.exportarCSV();
-    });
     this.container.querySelector('#btn-exportar-dre')?.addEventListener('click', () => {
-      this.exportarCSV();
-    });
-    this.container.querySelector('#btn-exportar-csv')?.addEventListener('click', () => {
-      this.exportarCSV();
+      this.exportarDreCSV();
     });
 
     // Ações de Remessa: Desagrupar e Baixar
@@ -2567,6 +2595,10 @@ export class FinanceiroPage {
       this.filtros.mes = novoMes;
       this.filtros.meses = [novoMes];
       this.filtros.ano = novoAno;
+      this.filtros.periodoTipo = 'mes';
+      this.filtros.ignorarMes = false;
+      this.filtros.dataInicio = undefined;
+      this.filtros.dataFim = undefined;
       await this.carregarDadosAbaAtiva();
       this.render();
       this.setupEventListeners();
@@ -2683,7 +2715,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
-    const fechar = () => overlay.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); overlay.remove(); };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
     overlay.querySelector('#btn-fechar-modal-dia')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-fechar-modal-dia-footer')?.addEventListener('click', fechar);
 
@@ -2936,7 +2970,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
-    const fechar = () => overlay.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); overlay.remove(); };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
     overlay.querySelector('#btn-fechar-modal-adv')?.addEventListener('click', fechar);
     overlay.querySelector('#adv-btn-cancelar')?.addEventListener('click', fechar);
 
@@ -3138,7 +3174,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
-    const fechar = () => overlay.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); overlay.remove(); };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
     overlay.querySelector('#btn-fechar-modal-baixa')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-cancelar-baixa')?.addEventListener('click', fechar);
 
@@ -3332,7 +3370,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
-    const fechar = () => overlay.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); overlay.remove(); };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
     overlay.querySelector('#btn-fechar-modal-nova')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-cancelar-nova')?.addEventListener('click', fechar);
 
@@ -3648,9 +3688,12 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
+    let detachDismiss: (() => void) | null = null;
     const fechar = () => {
+      detachDismiss?.();
       overlay.remove();
     };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
 
     overlay.querySelector('#btn-fechar-modal-editar')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-cancelar-modal-editar')?.addEventListener('click', fechar);
@@ -3817,6 +3860,50 @@ export class FinanceiroPage {
     URL.revokeObjectURL(url);
   }
 
+  private exportarDreCSV(): void {
+    const mesAtivo = this.filtros.mes || (new Date().getMonth() + 1);
+    const anoAtivo = this.filtros.ano || new Date().getFullYear();
+    const contasFluxo = this.obterContasUnificadasFluxo();
+
+    const agrupamento: Record<string, { nome: string; nominal: number; atrasado: number; pago: number }> = {};
+    for (const t of this.tiposCusto) {
+      agrupamento[t.id] = { nome: t.nome, nominal: 0, atrasado: 0, pago: 0 };
+    }
+    for (const c of contasFluxo) {
+      if (c.status === 'cancelado') continue;
+      if (c.tipo_custo_id && agrupamento[c.tipo_custo_id]) {
+        const vNom = Number(c.valor_nominal || 0);
+        agrupamento[c.tipo_custo_id].nominal += vNom;
+        if (c.status === 'pago') {
+          agrupamento[c.tipo_custo_id].pago += (Number(c.valor_pago) > 0 ? Number(c.valor_pago) : vNom);
+        } else if (c.status === 'atrasado') {
+          agrupamento[c.tipo_custo_id].atrasado += vNom;
+        }
+      }
+    }
+
+    const grupos = Object.values(agrupamento).map(g => ({
+      nome: g.nome,
+      previsto: g.nominal,
+      atrasado: g.atrasado,
+      realizado: g.pago,
+      variacao: g.nominal - g.pago,
+      percentualExecutado: g.nominal > 0 ? (g.pago / g.nominal) * 100 : (g.pago > 0 ? 100 : 0)
+    }));
+
+    const periodoLabel = `${String(mesAtivo).padStart(2, '0')}/${anoAtivo}`;
+    const csvContent = gerarCsvDreConsolidado(grupos, periodoLabel);
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `dre_gerencial_${anoAtivo}_${String(mesAtivo).padStart(2, '0')}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
   // ==========================================================================
   // MODAL NOVA / EDITAR CATEGORIA (PLANO DE CONTAS)
   // ==========================================================================
@@ -3881,9 +3968,12 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
+    let detachDismiss: (() => void) | null = null;
     const fechar = () => {
+      detachDismiss?.();
       overlay.remove();
     };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
 
     overlay.querySelector('#btn-fechar-modal-cat')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-cancelar-cat')?.addEventListener('click', fechar);
@@ -4013,9 +4103,12 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
+    let detachDismiss: (() => void) | null = null;
     const fechar = () => {
+      detachDismiss?.();
       overlay.remove();
     };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
 
     overlay.querySelector('#btn-fechar-modal-banco')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-cancelar-banco')?.addEventListener('click', fechar);
@@ -4161,7 +4254,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(overlay);
 
-    const fechar = () => overlay.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); overlay.remove(); };
+    detachDismiss = attachModalDismiss({ overlay, onClose: fechar });
     overlay.querySelector('#btn-fechar-modal-remessa')?.addEventListener('click', fechar);
     overlay.querySelector('#btn-cancelar-modal-remessa')?.addEventListener('click', fechar);
 
@@ -4294,7 +4389,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(backdrop);
 
-    const fechar = () => backdrop.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); backdrop.remove(); };
+    detachDismiss = attachModalDismiss({ overlay: backdrop, onClose: fechar });
     backdrop.querySelector('#btn-fechar-modal-baixa-remessa')?.addEventListener('click', fechar);
     backdrop.querySelector('#btn-cancelar-baixa-remessa')?.addEventListener('click', fechar);
     backdrop.querySelector('#btn-cadastrar-banco-rapido-remessa')?.addEventListener('click', () => {
@@ -4438,7 +4535,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(backdrop);
 
-    const fechar = () => backdrop.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); backdrop.remove(); };
+    detachDismiss = attachModalDismiss({ overlay: backdrop, onClose: fechar });
     backdrop.querySelector('#btn-fechar-modal-fornecedor')?.addEventListener('click', fechar);
     backdrop.querySelector('#btn-cancelar-fornecedor')?.addEventListener('click', fechar);
 
@@ -4540,7 +4639,9 @@ export class FinanceiroPage {
 
     document.body.appendChild(backdrop);
 
-    const fechar = () => backdrop.remove();
+    let detachDismiss: (() => void) | null = null;
+    const fechar = () => { detachDismiss?.(); backdrop.remove(); };
+    detachDismiss = attachModalDismiss({ overlay: backdrop, onClose: fechar });
     backdrop.querySelector('#btn-fechar-modal-editar-fornecedor')?.addEventListener('click', fechar);
     backdrop.querySelector('#btn-cancelar-editar-fornecedor')?.addEventListener('click', fechar);
 

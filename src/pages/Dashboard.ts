@@ -4,7 +4,7 @@ import { NextTripEngineService } from '../services/nextTripEngineService';
 import { NextTripDashboardWidget } from '../components/dashboard/NextTripDashboardWidget';
 import { SendTemplateMessageModal } from '../components/dashboard/SendTemplateMessageModal';
 import { mesclarAvataresLocais } from '../services/avatars';
-import { showCustomConfirm } from '../services/dialog';
+import { showCustomConfirm, showPaxFlowToast } from '../services/dialog';
 import { BalcaoService, ResultadoBuscaBalcao } from '../services/balcaoService';
 import { DashboardFilterBar } from '../components/dashboard/DashboardFilterBar';
 import {
@@ -186,6 +186,14 @@ export class Dashboard {
         tiposProduto: this.tiposProduto
       });
 
+      if (this.filterStateManager.buscaTermo) {
+        const globalInput = document.getElementById('global-search-input') as HTMLInputElement | null;
+        if (globalInput && globalInput.value !== this.filterStateManager.buscaTermo) {
+          globalInput.value = this.filterStateManager.buscaTermo;
+          document.getElementById('btn-clear-global-search')?.classList.remove('hidden');
+        }
+      }
+
       // 5. Buscar viagens
       await this.loadViagens();
 
@@ -255,6 +263,7 @@ export class Dashboard {
    */
   public aplicarBuscaGlobal(termo: string): void {
     this.filterStateManager.buscaTermo = termo;
+    this.filterStateManager.persistSessionFilters();
     this.balcaoResultados = [];
     this.render();
   }
@@ -868,36 +877,7 @@ export class Dashboard {
    * Exibe mensagens flutuantes (Toasts)
    */
   private showToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
-    let finalMessage = message;
-    if (err) {
-      const translator = (window as any).traduzirErro;
-      const translated = translator ? translator(err) : (err.message || err);
-      if (translated && !message.includes(translated)) {
-        finalMessage = `${message} Detalhes: ${translated}`;
-      }
-    }
-    const translatedMessage = (window as any).traduzirErro ? (window as any).traduzirErro(finalMessage) : finalMessage;
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-      document.body.appendChild(toast);
-    }
-
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
-    }`;
-    toast.innerHTML = `${isSuccess ? '✅' : '❌'} ${translatedMessage}`;
-
-    const duration = isSuccess ? 3500 : 5500;
-    setTimeout(() => {
-      if (toast) {
-        toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
-      }
-    }, duration);
+    showPaxFlowToast(message, type, err);
   }
 
   /**
@@ -948,12 +928,12 @@ export class Dashboard {
         }
         @media (min-width: 768px) {
           .dashboard-container {
-            height: ${desktopHeight};
-            overflow: hidden;
+            min-height: ${desktopHeight};
+            height: auto;
           }
         }
       </style>
-      <div class="dashboard-container bg-slate-50/50 dark:bg-slate-950 flex flex-col font-sans transition-colors duration-200 md:overflow-hidden">
+      <div class="dashboard-container bg-slate-50/50 dark:bg-slate-950 flex flex-col font-sans transition-colors duration-200">
         
         <!-- CABEÇALHO PADRONIZADO IGUAL ÀS DEMAIS TELAS DO PAXFLOW -->
         <header class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 relative z-10 px-4 md:px-6 py-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 transition-colors duration-200 w-full">
@@ -1077,6 +1057,11 @@ export class Dashboard {
       settings: this.settings,
       consultores: this.consultores,
       buscaTermo: this.filterStateManager.buscaTermo,
+      hasActiveFilters:
+        this.filterStateManager.getActiveFiltersCount() > 0 ||
+        Boolean(this.filterStateManager.buscaTermo.trim()) ||
+        this.filterStateManager.activeStatusTab !== 'todos' ||
+        (this.perfil?.role === 'admin' && this.filterStateManager.selectedConsultantId !== 'todos'),
       sortField: this.sortField,
       sortDirection: this.sortDirection,
       isTodosReembolsosConcluidos: (v) => DashboardFilterEngine.isTodosReembolsosConcluidos(v),
@@ -1091,6 +1076,12 @@ export class Dashboard {
    */
   private getViagensTableViewHandlers(): ViagensTableViewHandlers {
     return {
+      onResetFilters: () => {
+        this.filterStateManager.resetAllFilters();
+      },
+      onNovaViagem: () => {
+        this.filterStateManager.createHandlers().onNovaViagem();
+      },
       onSort: (field: string) => {
         if (this.sortField === field) {
           this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc';
@@ -1203,6 +1194,7 @@ export class Dashboard {
     searchInput?.addEventListener('input', (e) => {
       const val = (e.target as HTMLInputElement).value;
       this.filterStateManager.buscaTermo = val;
+      this.filterStateManager.persistSessionFilters();
       this.render();
 
       const input = document.getElementById('input-busca-viagem') as HTMLInputElement;

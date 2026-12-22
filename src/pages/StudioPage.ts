@@ -4,6 +4,8 @@ import { StudioUnsplashService, UnsplashFoto } from '../services/studioUnsplashS
 import { StudioGaleriaService, FotoAgencia } from '../services/studioGaleriaService';
 import { StudioPdfGenerator } from '../components/studio/StudioPdfGenerator';
 import { supabase } from '../services/supabase';
+import { showCustomConfirm, showPaxFlowToast } from '../services/dialog';
+import { attachModalDismiss } from '../utils/modalHelper';
 import { getAvatarSvg } from '../services/avatars';
 import { StudioProposta, StudioItemItinerario } from '../types';
 import {
@@ -34,6 +36,12 @@ export class StudioPage {
   private alteracoesNaoSalvas: boolean = false;
   private secaoIngestaoAberta: boolean = true;
   private syncScrollHandler: any = null;
+  private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private modalItemDismissCleanup: (() => void) | null = null;
+  private modalColarDismissCleanup: (() => void) | null = null;
+  private modalUnsplashDismissCleanup: (() => void) | null = null;
+  private salvandoProposta: boolean = false;
+  private itemTituloManualEditado: boolean = false;
 
   // Estado para a Busca no Unsplash e Galeria Própria da Agência
   private modalUnsplashAberto: boolean = false;
@@ -194,15 +202,43 @@ export class StudioPage {
   }
 
   private setupGlobalShortcuts(): void {
+    if (this.keydownHandler) {
+      window.removeEventListener('keydown', this.keydownHandler);
+    }
     // Atalho global Ctrl+S / Cmd+S para salvar no Studio
-    window.addEventListener('keydown', async (e: KeyboardEvent) => {
+    this.keydownHandler = async (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         if (this.container && document.body.contains(this.container)) {
+          const modalItemAberto = !this.container.querySelector('#modal-edicao-item')?.classList.contains('hidden');
+          const modalColarAberto = !this.container.querySelector('#modal-colar-roteiro')?.classList.contains('hidden');
+          const modalUnsplashEl = this.container.querySelector('#modal-unsplash');
+          const modalUnsplashVisivel = this.modalUnsplashAberto || (modalUnsplashEl ? !modalUnsplashEl.classList.contains('hidden') : false);
+          if (modalItemAberto || modalColarAberto || modalUnsplashVisivel) {
+            return;
+          }
           e.preventDefault();
           await this.salvarPropostaAtual();
         }
       }
-    });
+    };
+    window.addEventListener('keydown', this.keydownHandler);
+  }
+
+  public destroy(): void {
+    if (this.keydownHandler) {
+      window.removeEventListener('keydown', this.keydownHandler);
+      this.keydownHandler = null;
+    }
+    if (this.syncScrollHandler) {
+      window.removeEventListener('scroll', this.syncScrollHandler);
+      this.syncScrollHandler = null;
+    }
+    this.modalItemDismissCleanup?.();
+    this.modalItemDismissCleanup = null;
+    this.modalColarDismissCleanup?.();
+    this.modalColarDismissCleanup = null;
+    this.modalUnsplashDismissCleanup?.();
+    this.modalUnsplashDismissCleanup = null;
   }
 
   private render(): void {
@@ -332,13 +368,13 @@ export class StudioPage {
               <!-- BRANDING / TAGLINE DA CAPA -->
               <div>
                 <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">🏷️ Título de Marca / Tagline da Capa (Branding)</label>
-                <input type="text" id="campo-titulo-cabecalho" value="${this.propostaAtual.titulo_cabecalho || 'PAXFLOW LUXURY TRAVEL'}" placeholder="Ex: PAXFLOW LUXURY TRAVEL, BORA VIAJAR, VIAGENS EXCLUSIVAS" class="input-sync w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400" />
+                <input type="text" id="campo-titulo-cabecalho" value="${this.propostaAtual.titulo_cabecalho || 'PAXFLOW LUXURY TRAVEL'}" placeholder="Ex: PAXFLOW LUXURY TRAVEL, BORA VIAJAR, VIAGENS EXCLUSIVAS" class="input-sync w-full h-[42px] px-3 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400" />
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="md:col-span-2">
                   <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">Nome do Passageiro / Cliente *</label>
-                  <input type="text" id="campo-cliente" value="${this.propostaAtual.cliente_nome || ''}" placeholder="Ex: Dra. Mariana Vasconcellos" class="input-sync w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-medium" />
+                  <input type="text" id="campo-cliente" value="${this.propostaAtual.cliente_nome || ''}" placeholder="Ex: Dra. Mariana Vasconcellos" class="input-sync w-full h-[42px] px-3 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-medium" />
                 </div>
 
                 <div>
@@ -355,7 +391,7 @@ export class StudioPage {
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
                 <div class="md:col-span-3">
                   <label class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">Destino Principal da Viagem *</label>
-                  <input type="text" id="campo-destino" value="${this.propostaAtual.destino || ''}" placeholder="Ex: Paris & Costa Amalfitana" class="input-sync w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-bold" />
+                  <input type="text" id="campo-destino" value="${this.propostaAtual.destino || ''}" placeholder="Ex: Paris & Costa Amalfitana" class="input-sync w-full h-[42px] px-3 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-bold" />
                 </div>
 
                 <div>
@@ -415,7 +451,7 @@ export class StudioPage {
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div class="md:col-span-2">
                     <label class="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1">Selecione da Equipe (Auto-preenchimento)</label>
-                    <select id="select-consultor" class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-semibold cursor-pointer">
+                    <select id="select-consultor" class="w-full h-[42px] px-3 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500 font-semibold cursor-pointer">
                       <option value="">-- Selecione um consultor cadastrado --</option>
                       ${this.consultoresDisponiveis.map(c => `
                         <option value="${c.id}" ${this.propostaAtual.consultor_id === c.id || this.propostaAtual.consultor_nome === c.nome ? 'selected' : ''}>
@@ -519,7 +555,7 @@ export class StudioPage {
         </div>
 
         <!-- BARRA INFERIOR FIXA DE SALVAMENTO & AÇÕES PRINCIPAIS -->
-        <div class="fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 py-3 px-6 shadow-2xl z-40 flex flex-wrap items-center justify-between gap-3">
+        <div class="fixed bottom-0 right-0 left-0 md:left-64 studio-bottom-bar bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 py-3 px-6 shadow-2xl z-40 flex flex-wrap items-center justify-between gap-3 transition-[left] duration-300">
           <!-- STATUS DO SALVAMENTO -->
           <div class="flex items-center gap-2.5">
             <div id="indicador-status-salvamento" class="flex items-center gap-2 text-xs font-bold">
@@ -1520,29 +1556,41 @@ export class StudioPage {
     });
 
     // 3. Modal de Colar Texto de Reserva
-    const modalColar = this.container.querySelector('#modal-colar-texto');
+    const modalColar = this.container.querySelector('#modal-colar-texto') as HTMLElement | null;
     const btnAbrirColar = this.container.querySelector('#btn-abrir-modal-colar');
     const btnFecharColar = this.container.querySelector('#btn-fechar-modal-colar');
     const btnCancelarColar = this.container.querySelector('#btn-cancelar-colar');
     const btnConfirmarColar = this.container.querySelector('#btn-confirmar-colar');
     const textareaColar = this.container.querySelector('#textarea-texto-colado') as HTMLTextAreaElement;
 
+    const fecharModalColar = () => {
+      this.modalColarDismissCleanup?.();
+      this.modalColarDismissCleanup = null;
+      modalColar?.classList.add('hidden');
+    };
+
     btnAbrirColar?.addEventListener('click', () => {
       modalColar?.classList.remove('hidden');
+      if (modalColar) {
+        this.modalColarDismissCleanup?.();
+        this.modalColarDismissCleanup = attachModalDismiss({
+          overlay: modalColar,
+          onClose: fecharModalColar
+        });
+      }
       if (textareaColar) {
         textareaColar.value = '';
         textareaColar.focus();
       }
     });
 
-    const fecharModalColar = () => modalColar?.classList.add('hidden');
     btnFecharColar?.addEventListener('click', fecharModalColar);
     btnCancelarColar?.addEventListener('click', fecharModalColar);
 
     btnConfirmarColar?.addEventListener('click', async () => {
       const texto = textareaColar?.value.trim();
       if (!texto) {
-        alert('Por favor, cole o texto do bilhete ou reserva.');
+        this.showToast('Por favor, cole o texto do bilhete ou reserva.', 'error');
         return;
       }
       fecharModalColar();
@@ -1789,10 +1837,10 @@ export class StudioPage {
 
     // 9. Botão Remover Dia
     this.container.querySelectorAll('.btn-remover-dia').forEach(btn => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const dIdx = parseInt(btn.getAttribute('data-dia-idx') || '0', 10);
-        if (this.propostaAtual.itinerario_dias && confirm(`Deseja excluir o Dia ${dIdx + 1} e todos os seus itens?`)) {
+        if (this.propostaAtual.itinerario_dias && await showCustomConfirm(`Deseja excluir o Dia ${dIdx + 1} e todos os seus itens?`, 'Excluir Dia')) {
           this.capturarDadosGeraisDoFormulario();
           this.propostaAtual.itinerario_dias.splice(dIdx, 1);
           this.propostaAtual.itinerario_dias.forEach((d, idx) => d.diaNumero = idx + 1);
@@ -1822,7 +1870,7 @@ export class StudioPage {
         const novoItem: StudioItemItinerario = {
           id: `item-${Date.now()}`,
           tipo: 'voo',
-          titulo: 'Novo Voo',
+          titulo: 'Voo a definir',
           subtitulo: 'Horário a definir'
         };
         const iIdx = this.propostaAtual.itinerario_dias?.[dIdx]?.itens?.length || 0;
@@ -1889,10 +1937,15 @@ export class StudioPage {
     this.setupDrawerItemListeners(fecharDrawer);
 
     // 14. Botão Nova Proposta no Topo
-    const resetarNovaProposta = () => {
+    const resetarNovaProposta = async () => {
+      if (this.alteracoesNaoSalvas) {
+        const confirmar = await showCustomConfirm('Existem alterações não salvas na proposta atual. Deseja descartá-las e iniciar um novo rascunho?', 'Descartar Alterações');
+        if (!confirmar) return;
+      }
       this.propostaAtual = {
         cliente_nome: '',
         destino: '',
+        titulo_cabecalho: '',
         valor_total: 0,
         moeda: 'BRL',
         status: 'RASCUNHO',
@@ -1914,8 +1967,12 @@ export class StudioPage {
     });
 
     // 16. Imprimir PDF (Barra Inferior)
-    this.container.querySelector('#btn-imprimir-pdf')?.addEventListener('click', () => {
+    this.container.querySelector('#btn-imprimir-pdf')?.addEventListener('click', async () => {
       this.capturarDadosGeraisDoFormulario();
+      if (!this.propostaAtual.id || this.alteracoesNaoSalvas) {
+        const salvo = await this.salvarPropostaAtual();
+        if (!salvo || !this.propostaAtual.id) return;
+      }
       StudioPdfGenerator.imprimirOuSalvarPdf(this.propostaAtual as StudioProposta);
     });
 
@@ -1932,7 +1989,7 @@ export class StudioPage {
     // 18. Efetivar Viagem (Barra Inferior)
     this.container.querySelector('#btn-efetivar-viagem')?.addEventListener('click', async () => {
       if (!this.propostaAtual.id) return;
-      if (confirm('Deseja converter esta proposta em uma viagem confirmada no PaxFlow?')) {
+      if (await showCustomConfirm('Deseja converter esta proposta em uma viagem confirmada no PaxFlow?', 'Efetivar Viagem')) {
         try {
           await StudioPropostasService.converterEmViagem(this.propostaAtual.id);
           this.showToast(`Viagem criada com sucesso no PaxFlow!`, 'success');
@@ -1999,6 +2056,8 @@ export class StudioPage {
   }
 
   private fecharModalItem(): void {
+    this.modalItemDismissCleanup?.();
+    this.modalItemDismissCleanup = null;
     this.itemEmEdicao = null;
     const modal = this.container.querySelector('#modal-edicao-item');
     if (modal) {
@@ -2008,17 +2067,35 @@ export class StudioPage {
   }
 
   private setupModalItemListeners(): void {
-    const modal = this.container.querySelector('#modal-edicao-item');
+    const modal = this.container.querySelector('#modal-edicao-item') as HTMLElement | null;
     if (!modal || !this.itemEmEdicao) return;
 
-    // Trocar de tipo de atividade
+    this.modalItemDismissCleanup?.();
+    this.modalItemDismissCleanup = attachModalDismiss({
+      overlay: modal,
+      onClose: () => this.fecharModalItem()
+    });
+
+    // Trocar de tipo de atividade preservando campos comuns digitados
     modal.querySelectorAll('.btn-trocar-tipo-modal').forEach(btn => {
       btn.addEventListener('click', () => {
         const novoTipo = btn.getAttribute('data-tipo') as any;
         if (this.itemEmEdicao && novoTipo) {
-          this.itemEmEdicao.item.tipo = novoTipo;
-          if (novoTipo === 'voo' && !this.itemEmEdicao.item.titulo) {
-            this.itemEmEdicao.item.titulo = 'Voo a definir';
+          const getVal = (id: string) => (modal.querySelector(`#${id}`) as HTMLInputElement)?.value || '';
+          const item = this.itemEmEdicao.item;
+          const tituloDigitado = getVal('modal-campo-titulo-final') || getVal('modal-campo-hotel-nome') || getVal('modal-campo-generico-nome');
+          const isPlaceholderVoo = item.tipo === 'voo' && (tituloDigitado === 'Voo a definir' || tituloDigitado === 'Novo Voo');
+          if (tituloDigitado && !(isPlaceholderVoo && novoTipo !== 'voo')) {
+            item.titulo = tituloDigitado;
+          } else if (item.tipo === 'voo' && (item.titulo === 'Voo a definir' || item.titulo === 'Novo Voo') && novoTipo !== 'voo') {
+            item.titulo = '';
+          }
+          item.subtitulo = getVal('modal-campo-subtitulo');
+          item.localizador = getVal('modal-campo-loc');
+
+          item.tipo = novoTipo;
+          if (novoTipo === 'voo' && !item.titulo) {
+            item.titulo = 'Voo a definir';
           }
           modal.innerHTML = this.renderModalEdicaoItem();
           this.setupModalItemListeners();
@@ -2049,6 +2126,20 @@ export class StudioPage {
     modal.querySelector('#modal-campo-origem')?.addEventListener('input', syncTituloVoo);
     modal.querySelector('#modal-campo-destino')?.addEventListener('input', syncTituloVoo);
 
+    this.itemTituloManualEditado = false;
+    modal.querySelector('#modal-campo-titulo-final')?.addEventListener('input', () => {
+      this.itemTituloManualEditado = true;
+    });
+
+    const syncTituloSimples = (sourceId: string) => {
+      if (this.itemTituloManualEditado) return;
+      const val = (modal.querySelector(`#${sourceId}`) as HTMLInputElement)?.value || '';
+      const tituloFinal = modal.querySelector('#modal-campo-titulo-final') as HTMLInputElement | null;
+      if (tituloFinal) tituloFinal.value = val;
+    };
+    modal.querySelector('#modal-campo-hotel-nome')?.addEventListener('input', () => syncTituloSimples('modal-campo-hotel-nome'));
+    modal.querySelector('#modal-campo-generico-nome')?.addEventListener('input', () => syncTituloSimples('modal-campo-generico-nome'));
+
     // Salvar e Aplicar alterações do item
     modal.querySelector('#btn-salvar-modal-item')?.addEventListener('click', () => {
       if (!this.itemEmEdicao) return;
@@ -2056,8 +2147,16 @@ export class StudioPage {
 
       const getVal = (id: string) => (modal.querySelector(`#${id}`) as HTMLInputElement)?.value || '';
 
-      item.titulo = getVal('modal-campo-titulo-final') || getVal('modal-campo-hotel-nome') || getVal('modal-campo-generico-nome') || item.titulo || 'Atividade';
-      item.subtitulo = getVal('modal-campo-subtitulo') || item.subtitulo;
+      if (this.itemTituloManualEditado && getVal('modal-campo-titulo-final')) {
+        item.titulo = getVal('modal-campo-titulo-final');
+      } else if (item.tipo === 'hotel') {
+        item.titulo = getVal('modal-campo-hotel-nome') || getVal('modal-campo-titulo-final') || item.titulo || 'Atividade';
+      } else if (item.tipo === 'voo') {
+        item.titulo = getVal('modal-campo-titulo-final') || item.titulo || 'Atividade';
+      } else {
+        item.titulo = getVal('modal-campo-generico-nome') || getVal('modal-campo-titulo-final') || item.titulo || 'Atividade';
+      }
+      item.subtitulo = getVal('modal-campo-subtitulo');
 
       if (item.tipo === 'voo') {
         item.companhia = getVal('modal-campo-cia');
@@ -2109,6 +2208,10 @@ export class StudioPage {
         e.stopPropagation();
         const id = btn.getAttribute('data-id');
         if (id) {
+          if (this.alteracoesNaoSalvas) {
+            const confirmar = await showCustomConfirm('Existem alterações não salvas na proposta atual. Deseja descartá-las e carregar outra proposta?', 'Descartar Alterações');
+            if (!confirmar) return;
+          }
           fecharDrawerCallback();
           await this.carregarPropostaPorId(id);
         }
@@ -2250,6 +2353,8 @@ export class StudioPage {
 
   private fecharModalUnsplash(): void {
     this.modalUnsplashAberto = false;
+    this.modalUnsplashDismissCleanup?.();
+    this.modalUnsplashDismissCleanup = null;
     if (this.debounceTimerUnsplash) {
       clearTimeout(this.debounceTimerUnsplash);
       this.debounceTimerUnsplash = null;
@@ -2315,7 +2420,7 @@ export class StudioPage {
         e.stopPropagation();
         const id = btn.getAttribute('data-id');
         if (!id) return;
-        if (!confirm('Deseja excluir esta foto da galeria institucional?')) return;
+        if (!await showCustomConfirm('Deseja excluir esta foto da galeria institucional?', 'Excluir Foto')) return;
         const ok = await StudioGaleriaService.excluirFotoAgencia(id);
         if (ok) {
           this.fotosAgencia = this.fotosAgencia.filter(f => f.id !== id);
@@ -2331,11 +2436,29 @@ export class StudioPage {
   }
 
   private setupModalUnsplashListeners(): void {
-    const modalEl = this.container.querySelector('#modal-unsplash');
+    const modalEl = this.container.querySelector('#modal-unsplash') as HTMLElement | null;
     if (!modalEl) return;
 
-    modalEl.querySelector('#btn-fechar-modal-unsplash')?.addEventListener('click', () => this.fecharModalUnsplash());
-    modalEl.querySelector('#btn-fechar-modal-unsplash-rodape')?.addEventListener('click', () => this.fecharModalUnsplash());
+    this.modalUnsplashDismissCleanup?.();
+    this.modalUnsplashDismissCleanup = attachModalDismiss({
+      overlay: modalEl,
+      onClose: () => {
+        this.modalUnsplashDismissCleanup?.();
+        this.modalUnsplashDismissCleanup = null;
+        this.fecharModalUnsplash();
+      }
+    });
+
+    modalEl.querySelector('#btn-fechar-modal-unsplash')?.addEventListener('click', () => {
+      this.modalUnsplashDismissCleanup?.();
+      this.modalUnsplashDismissCleanup = null;
+      this.fecharModalUnsplash();
+    });
+    modalEl.querySelector('#btn-fechar-modal-unsplash-rodape')?.addEventListener('click', () => {
+      this.modalUnsplashDismissCleanup?.();
+      this.modalUnsplashDismissCleanup = null;
+      this.fecharModalUnsplash();
+    });
 
     // Alternância de Abas: Unsplash vs Galeria Própria
     modalEl.querySelector('#tab-modal-unsplash')?.addEventListener('click', async () => {
@@ -2420,7 +2543,7 @@ export class StudioPage {
     btnAplicarUrlDireta?.addEventListener('click', () => {
       const url = (inputUrlDireta?.value || '').trim();
       if (!url) {
-        alert('Por favor, informe um link de imagem válido.');
+        this.showToast('Por favor, informe um link de imagem válido.', 'error');
         return;
       }
       this.propostaAtual.foto_capa_url = url;
@@ -2468,18 +2591,21 @@ export class StudioPage {
     }
   }
 
-  private async salvarPropostaAtual(): Promise<void> {
+  private async salvarPropostaAtual(): Promise<boolean> {
+    if (this.salvandoProposta) return false;
     this.capturarDadosGeraisDoFormulario();
 
     if (!this.propostaAtual.cliente_nome) {
       this.showToast('Por favor, informe o nome do cliente antes de salvar.', 'error');
       const inputCliente = this.container.querySelector('#campo-cliente') as HTMLInputElement | null;
       inputCliente?.focus();
-      return;
+      return false;
     }
 
+    this.salvandoProposta = true;
+    const btnSalvar = this.container.querySelector('#btn-salvar-proposta') as HTMLButtonElement | null;
+    const originalHtml = btnSalvar ? btnSalvar.innerHTML : '';
     try {
-      const btnSalvar = this.container.querySelector('#btn-salvar-proposta') as HTMLButtonElement | null;
       if (btnSalvar) {
         btnSalvar.disabled = true;
         btnSalvar.innerHTML = `<span>⏳</span> Salvando...`;
@@ -2491,28 +2617,20 @@ export class StudioPage {
       await this.carregarPropostas();
       this.render();
       this.showToast('Proposta salva com sucesso no Supabase!', 'success');
+      return true;
     } catch (err: any) {
       this.showToast('Erro ao salvar proposta: ' + (err.message || err), 'error');
+      return false;
+    } finally {
+      this.salvandoProposta = false;
+      if (btnSalvar && document.body.contains(btnSalvar)) {
+        btnSalvar.disabled = false;
+        btnSalvar.innerHTML = originalHtml;
+      }
     }
   }
 
   private showToast(message: string, type: 'success' | 'error' = 'success'): void {
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      document.body.appendChild(toast);
-    }
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-20 right-6 px-5 py-3.5 rounded-2xl shadow-2xl text-white font-bold text-xs z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/30' : 'bg-rose-600 shadow-rose-600/30'
-    }`;
-    toast.innerHTML = `<span>${isSuccess ? '✅' : '⚠️'}</span> <span>${message}</span>`;
-    setTimeout(() => {
-      if (toast) {
-        toast.className = toast.className.replace('translate-y-0 opacity-100', 'translate-y-10 opacity-0');
-      }
-    }, 4000);
+    showPaxFlowToast(message, type);
   }
 }

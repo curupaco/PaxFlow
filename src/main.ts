@@ -14,7 +14,7 @@ import { LoginPage } from './pages/Login';
 import { MeuPerfilModal } from './components/profile/MeuPerfilModal';
 import { PerfilConsultor } from './types';
 import { getAvatarSvg } from './services/avatars';
-import { showCustomConfirm } from './services/dialog';
+import { showCustomConfirm, showPaxFlowToast } from './services/dialog';
 import { obterProgressoNivel, obterCampanhasAtivas, obterProgressoCampanha, concederMedalha, obterMedalhasUsuario, BADGE_DEFINITIONS, registrarCelebracaoConquista, obterCelebracoesPendentes, marcarCelebracaoVisualizada, sincronizarCelebracoesCampanhasAtivas } from './services/gamification';
 import { showBadgeCelebrationModal, showLevelUpModal } from './utils/celebrations';
 import { traduzirErro } from './utils/errorTranslator';
@@ -24,6 +24,7 @@ import { GlobalHeaderSearch } from './components/GlobalHeaderSearch';
 import { RealtimeMessagingService } from './services/realtimeMessaging';
 import { VersionChecker } from './services/versionChecker';
 import { escapeHtml } from './utils/textHelper';
+import { limparTodosFiltrosSessao } from './utils/uiFilterSession';
 import { VersionToast } from './components/VersionToast';
 
 import { PushNotificationService } from './services/pushNotificationService';
@@ -93,6 +94,8 @@ class App {
   private mobileMenuOpen: boolean = false;
   private finSubmenuOpen: boolean = true;
   private activeFinSubView: string = 'contas-pagar';
+  private isInternalNavigating: boolean = false;
+  private hashListenerAttached: boolean = false;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -221,6 +224,7 @@ class App {
 
     if (sessionStorage.getItem('paxflowSandbox') === 'true') {
       (window as any).paxflowSandbox = true;
+      limparTodosFiltrosSessao();
       // Garante o comportamento 'reiniciou, perdeu': limpa as chaves temporárias do localStorage para carregar os dados novos do mock
       Object.keys(localStorage).forEach(key => {
         if ((key.startsWith('sandbox-') || key.startsWith('paxflow-')) && key !== 'theme' && key !== 'paxflow-sidebar-collapsed') {
@@ -264,6 +268,10 @@ class App {
     // Se o visitante não possui token de autenticação no localStorage (e não está no modo demo/sandbox),
     // direciona por padrão para a página de Login
     const hasAuthToken = isSandbox || Object.keys(localStorage).some(k => k.includes('sb-') && k.includes('-auth-token'));
+    if (!isSandbox && supabase.auth && typeof supabase.auth.onAuthStateChange === 'function') {
+      this.registrarAuthStateListener();
+    }
+
     if (!hasAuthToken) {
       this.renderLogin();
       return;
@@ -303,7 +311,7 @@ class App {
           }
           if (queryPart) {
             const params = new URLSearchParams(queryPart);
-            initialExtraId = params.get('sub') || params.get('extraId') || params.get('alertId') || params.get('messageId') || params.get('id') || initialExtraId;
+            initialExtraId = params.get('sub') || params.get('extraId') || params.get('alertId') || params.get('messageId') || params.get('viagem') || params.get('id') || initialExtraId;
           }
           if (pagePart === 'financeiro' && initialExtraId) {
             this.activeFinSubView = initialExtraId;
@@ -311,41 +319,6 @@ class App {
         }
 
         this.inicializarSessaoUsuario(currentUser, currentPerfil, initialPage, initialExtraId);
-
-        // Escuta mudanças de autenticação do Supabase (ex: logout em outra aba ou token expirado)
-        if (supabase.auth && typeof supabase.auth.onAuthStateChange === 'function') {
-          supabase.auth.onAuthStateChange((event, session) => {
-            if (!isSandbox && (event === 'SIGNED_OUT' || !session)) {
-              this.user = null;
-              this.perfil = null;
-              this.renderLogin();
-            }
-          });
-        }
-
-        // Escuta mudanças de Hash em tempo real quando o usuário clica numa notificação Push com o app já aberto
-        window.addEventListener('hashchange', () => {
-          const h = window.location.hash;
-          if (h && h.length > 1) {
-            const hClean = h.substring(1);
-            let [pPart, qPart] = hClean.split('?');
-            let eId: string | undefined = undefined;
-            if (pPart === 'conciliacao') {
-              pPart = 'financeiro';
-              eId = 'conciliacao';
-            }
-            if (qPart) {
-              const params = new URLSearchParams(qPart);
-              eId = params.get('sub') || params.get('extraId') || params.get('alertId') || params.get('messageId') || params.get('id') || eId;
-            }
-            if (pPart && paginasValidas.includes(pPart)) {
-              if (pPart === 'financeiro' && eId) {
-                this.activeFinSubView = eId;
-              }
-              this.navigate(pPart, eId);
-            }
-          }
-        });
       }
     } catch (err) {
       console.error('Erro ao inicializar app:', err);
@@ -430,35 +403,7 @@ class App {
    * Exibe mensagens flutuantes (Toasts) globais do app
    */
   private showToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
-    let finalMessage = message;
-    if (err) {
-      const translated = traduzirErro(err);
-      if (translated && !message.includes(translated)) {
-        finalMessage = `${message} Detalhes: ${translated}`;
-      }
-    }
-    const translatedMessage = traduzirErro(finalMessage);
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-      document.body.appendChild(toast);
-    }
-
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
-    }`;
-    toast.innerHTML = `${isSuccess ? '✅' : '❌'} ${translatedMessage}`;
-
-    const duration = isSuccess ? 3500 : 5500;
-    setTimeout(() => {
-      if (toast) {
-        toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
-      }
-    }, duration);
+    showPaxFlowToast(message, type, err);
   }
 
   /**
@@ -494,9 +439,29 @@ class App {
   /**
    * Renderiza a tela de login premium com recuperação de senha
    */
+  private authListenerRegistered: boolean = false;
+
+  private registrarAuthStateListener(): void {
+    if (this.authListenerRegistered) return;
+    this.authListenerRegistered = true;
+    supabase.auth.onAuthStateChange((event, session) => {
+      const isSandbox = (window as any).paxflowSandbox === true;
+      if (isSandbox) return;
+      if (event === 'SIGNED_OUT' || !session) {
+        limparTodosFiltrosSessao();
+        this.user = null;
+        this.perfil = null;
+        this.renderLogin();
+      } else if (event === 'SIGNED_IN' && session?.user?.id && this.user?.id && session.user.id !== this.user.id) {
+        limparTodosFiltrosSessao();
+      }
+    });
+  }
+
   private renderLogin(errorMessage?: string): void {
     const loginPage = new LoginPage(this.container, {
       onLoginSuccess: async (user, perfil) => {
+        limparTodosFiltrosSessao();
         try {
           const { data: sData } = await supabase.from('global_settings').select('*').limit(1).maybeSingle();
           this.settings = sData || null;
@@ -818,7 +783,12 @@ class App {
 
     const headerMount = document.getElementById('global-header-mount');
     if (headerMount) {
-      GlobalHeaderSearch.init(headerMount);
+      GlobalHeaderSearch.init(headerMount, {
+        podeFinanceiro: podeAcessarFinanceiro(this.perfil),
+        isAdmin: this.perfil?.role === 'admin',
+        nextTripEnabled: isNextTripEnabled(this.user, this.perfil, this.settings),
+        studioEnabled: isStudioEnabled(this.user, this.perfil, this.settings)
+      });
     }
 
     this.atualizarSidebarProfileFooter();
@@ -831,6 +801,7 @@ class App {
     document.getElementById('btn-sair-demo-banner')?.addEventListener('click', async () => {
       const confirmResult = await showCustomConfirm('Deseja realmente sair da demonstração?', 'Encerrar Demonstração');
       if (confirmResult) {
+        limparTodosFiltrosSessao();
         (window as any).paxflowSandbox = false;
         sessionStorage.removeItem('paxflowSandbox');
         Object.keys(localStorage).forEach(key => {
@@ -951,6 +922,7 @@ class App {
         if ((window as any).paxflowSandbox) {
           const confirmResult = await showCustomConfirm('Deseja realmente sair da demonstração?', 'Encerrar Demonstração');
           if (confirmResult) {
+            limparTodosFiltrosSessao();
             (window as any).paxflowSandbox = false;
             sessionStorage.removeItem('paxflowSandbox');
             Object.keys(localStorage).forEach(key => {
@@ -964,6 +936,7 @@ class App {
         }
         const confirmResult = await showCustomConfirm('Deseja realmente sair do sistema?', 'Encerrar Sessão');
         if (confirmResult) {
+          limparTodosFiltrosSessao();
           await logoutConsultor();
           window.location.reload();
         }
@@ -1592,52 +1565,47 @@ class App {
       this.toggleMobileMenu(false);
     });
 
-    // Suporte para rota por Hash (#next-trip, #orcamentos, #financeiro?sub=conciliacao, etc)
-    let isInternalNavigating = false;
+    // Ouvinte único para rota por Hash (#next-trip, #orcamentos, #financeiro?sub=conciliacao, etc)
+    if (!this.hashListenerAttached) {
+      this.hashListenerAttached = true;
 
-    window.addEventListener('hashchange', () => {
-      if (isInternalNavigating) {
-        isInternalNavigating = false;
-        return;
-      }
-      const hashRaw = window.location.hash.replace('#', '');
-      let [hashPage, queryString] = hashRaw.split('?');
-      let extraId: string | undefined = undefined;
-      if (hashPage === 'conciliacao') {
-        hashPage = 'financeiro';
-        extraId = 'conciliacao';
-      }
-      if (queryString) {
-        const params = new URLSearchParams(queryString);
-        extraId = params.get('sub') || params.get('extraId') || params.get('alertId') || params.get('messageId') || params.get('id') || extraId;
-      }
-      if (hashPage === 'financeiro' && extraId) {
-        this.activeFinSubView = extraId;
-      }
-      if (hashPage && pages.includes(hashPage)) {
-        this.navigate(hashPage, extraId);
-      }
-    });
-
-    // Suporte a disparos globais de navegação da SPA
-    window.addEventListener('paxflow-navigate', (e: any) => {
-      let page = e.detail?.page;
-      let extraId = e.detail?.extraId;
-      if (page === 'conciliacao') {
-        page = 'financeiro';
-        extraId = 'conciliacao';
-      }
-      if (page) {
-        isInternalNavigating = true;
-        if (page === 'financeiro') {
-          this.activeFinSubView = extraId || 'contas-pagar';
-          window.location.hash = `#financeiro?sub=${this.activeFinSubView}`;
-        } else {
-          window.location.hash = extraId ? `#${page}?extraId=${extraId}` : `#${page}`;
+      window.addEventListener('hashchange', () => {
+        if (this.isInternalNavigating) {
+          this.isInternalNavigating = false;
+          return;
         }
-        this.navigate(page, extraId);
-      }
-    });
+        const hashRaw = window.location.hash.replace('#', '');
+        let [hashPage, queryString] = hashRaw.split('?');
+        let extraId: string | undefined = undefined;
+        if (hashPage === 'conciliacao') {
+          hashPage = 'financeiro';
+          extraId = 'conciliacao';
+        }
+        if (queryString) {
+          const params = new URLSearchParams(queryString);
+          extraId = params.get('sub') || params.get('extraId') || params.get('alertId') || params.get('messageId') || params.get('viagem') || params.get('id') || extraId;
+        }
+        if (hashPage === 'financeiro' && extraId) {
+          this.activeFinSubView = extraId;
+        }
+        if (hashPage && pages.includes(hashPage)) {
+          this.navigate(hashPage, extraId);
+        }
+      });
+
+      // Suporte a disparos globais de navegação da SPA
+      window.addEventListener('paxflow-navigate', (e: any) => {
+        let page = e.detail?.page;
+        let extraId = e.detail?.extraId;
+        if (page === 'conciliacao') {
+          page = 'financeiro';
+          extraId = 'conciliacao';
+        }
+        if (page) {
+          this.navigate(page, extraId);
+        }
+      });
+    }
   }
 
   /**
@@ -1687,9 +1655,38 @@ class App {
       }
 
       // Sincroniza a hash da URL
-      window.location.hash = `#financeiro?sub=${this.activeFinSubView}`;
+      const targetHash = `#financeiro?sub=${this.activeFinSubView}`;
+      if (window.location.hash !== targetHash) {
+        this.isInternalNavigating = true;
+        window.location.hash = targetHash;
+      }
     } else {
       this.router.navigate(page, extraId);
+      const currentHash = window.location.hash || '';
+      const [currentPagePart, currentQueryPart] = currentHash.replace('#', '').split('?');
+      if (extraId) {
+        const params = currentQueryPart ? new URLSearchParams(currentQueryPart) : null;
+        const sameId =
+          currentPagePart === page &&
+          params &&
+          (params.get('extraId') === extraId ||
+            params.get('viagem') === extraId ||
+            params.get('id') === extraId ||
+            params.get('sub') === extraId ||
+            params.get('alertId') === extraId ||
+            params.get('messageId') === extraId);
+        if (!sameId) {
+          const targetHash = `#${page}?extraId=${extraId}`;
+          this.isInternalNavigating = true;
+          window.location.hash = targetHash;
+        }
+      } else if (!(currentPagePart === page && Boolean(currentQueryPart))) {
+        const targetHash = `#${page}`;
+        if (currentHash !== targetHash) {
+          this.isInternalNavigating = true;
+          window.location.hash = targetHash;
+        }
+      }
     }
 
     // Atualiza os estilos de botões ativos na Sidebar

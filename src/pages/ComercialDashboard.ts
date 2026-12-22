@@ -3,9 +3,11 @@ import { Orcamento, Viagem, PerfilConsultor, MetaPeriodo, MetaFaixa } from '../t
 import { getAvatarSvg, mesclarAvataresLocais } from '../services/avatars';import { MetasService } from '../services/metasService';
 import { parseBrFloat } from '../services/csvImporter';
 import { renderHelpIcon } from '../utils/helpHelper';
+import { escapeHtml } from '../utils/textHelper';
 import { NextTripDashboardWidget } from '../components/dashboard/NextTripDashboardWidget';
 import { NextTripEngineService } from '../services/nextTripEngineService';
 import { SendTemplateMessageModal } from '../components/dashboard/SendTemplateMessageModal';import { ViagensDivisoesService } from '../services/viagensDivisoesService';
+import { showPaxFlowToast } from '../services/dialog';
 import { 
   PerformanceComparativaService, 
   PresetPacingTipo, 
@@ -135,6 +137,12 @@ export class ComercialDashboard {
   private isFallbackMode: boolean = false;
   private realtimeChannel: any = null;
   private storageListener: ((e: StorageEvent) => void) | null = null;
+  private containerMetaClickHandler: ((e: Event) => void) | null = null;
+  private containerDestinoInputHandler: ((e: Event) => void) | null = null;
+  private containerChangeHandler: ((e: Event) => void) | null = null;
+  private containerClickHandler: ((e: Event) => void) | null = null;
+  private containerCompChangeHandler: ((e: Event) => void) | null = null;
+  private timerBuscaDestino: any = null;
   private lastFetchedMetasTime: number = 0;
   private countdownInterval: any = null;
 
@@ -264,6 +272,30 @@ export class ComercialDashboard {
     if (this.countdownInterval) {
       clearInterval(this.countdownInterval);
       this.countdownInterval = null;
+    }
+    if (this.timerBuscaDestino) {
+      clearTimeout(this.timerBuscaDestino);
+      this.timerBuscaDestino = null;
+    }
+    if (this.containerMetaClickHandler) {
+      this.container.removeEventListener('click', this.containerMetaClickHandler);
+      this.containerMetaClickHandler = null;
+    }
+    if (this.containerDestinoInputHandler) {
+      this.container.removeEventListener('input', this.containerDestinoInputHandler);
+      this.containerDestinoInputHandler = null;
+    }
+    if (this.containerChangeHandler) {
+      this.container.removeEventListener('change', this.containerChangeHandler);
+      this.containerChangeHandler = null;
+    }
+    if (this.containerClickHandler) {
+      this.container.removeEventListener('click', this.containerClickHandler);
+      this.containerClickHandler = null;
+    }
+    if (this.containerCompChangeHandler) {
+      this.container.removeEventListener('change', this.containerCompChangeHandler);
+      this.containerCompChangeHandler = null;
     }
   }
 
@@ -526,7 +558,10 @@ export class ComercialDashboard {
    */
   private setupEventListeners(): void {
     // Event delegation para elementos dinâmicos e cabeçalho (evita perda de eventos ao alternar Visão Mensal <-> Console Comparativo)
-    this.container.addEventListener('change', async (e) => {
+    if (this.containerChangeHandler) {
+      this.container.removeEventListener('change', this.containerChangeHandler);
+    }
+    this.containerChangeHandler = async (e: Event) => {
       const target = e.target as HTMLElement;
       if (!target) return;
 
@@ -577,9 +612,13 @@ export class ComercialDashboard {
         this.selectedMetaView = select.value;
         this.renderMetricsSection();
       }
-    });
+    };
+    this.container.addEventListener('change', this.containerChangeHandler);
 
-    this.container.addEventListener('click', async (e) => {
+    if (this.containerClickHandler) {
+      this.container.removeEventListener('click', this.containerClickHandler);
+    }
+    this.containerClickHandler = async (e: Event) => {
       const target = e.target as HTMLElement;
 
       // Toggle de Modo: Mensal vs. Comparativo
@@ -629,6 +668,8 @@ export class ComercialDashboard {
       // Limpar Destino no Comparativo
       const btnLimparDest = target.closest('#btn-limpar-destino-comparativo');
       if (btnLimparDest) {
+        clearTimeout(this.timerBuscaDestino);
+        this.timerBuscaDestino = null;
         this.comparativoDestino = 'todos';
         await this.carregarDadosComparativos(true);
         this.renderMetricsSection();
@@ -667,10 +708,14 @@ export class ComercialDashboard {
         this.renderMetricsSection();
         this.showToast('Metas atualizadas com sucesso!', 'success');
       }
-    });
+    };
+    this.container.addEventListener('click', this.containerClickHandler);
 
     // Event delegation para seletores do console comparativo
-    this.container.addEventListener('change', async (e) => {
+    if (this.containerCompChangeHandler) {
+      this.container.removeEventListener('change', this.containerCompChangeHandler);
+    }
+    this.containerCompChangeHandler = async (e: Event) => {
       const target = e.target as HTMLElement;
 
       if (target && target.id === 'select-comparativo-preset') {
@@ -693,22 +738,54 @@ export class ComercialDashboard {
         await this.carregarDadosComparativos(true);
         this.renderMetricsSection();
       }
-    });
+    };
+    this.container.addEventListener('change', this.containerCompChangeHandler);
 
-    // Evento de busca de destino no comparativo com debounce
-    let timerBuscaDestino: any = null;
-    this.container.addEventListener('input', (e) => {
+    // Evento de clique nas linhas de consultores das Metas
+    if (this.containerMetaClickHandler) {
+      this.container.removeEventListener('click', this.containerMetaClickHandler);
+    }
+    this.containerMetaClickHandler = (e: Event) => {
+      const rowMeta = (e.target as HTMLElement).closest('.meta-consultor-row') as HTMLElement | null;
+      if (rowMeta) {
+        const cId = rowMeta.getAttribute('data-consultor-meta-id');
+        if (cId) {
+          this.selectedMetaView = `consultant-${cId}`;
+          this.renderMetricsSection();
+        }
+      }
+    };
+    this.container.addEventListener('click', this.containerMetaClickHandler);
+
+    // Evento de busca de destino no comparativo com debounce preservando foco
+    if (this.containerDestinoInputHandler) {
+      this.container.removeEventListener('input', this.containerDestinoInputHandler);
+    }
+    this.containerDestinoInputHandler = (e: Event) => {
       const target = e.target as HTMLElement;
       if (target && target.id === 'input-comparativo-destino') {
         const input = target as HTMLInputElement;
-        clearTimeout(timerBuscaDestino);
-        timerBuscaDestino = setTimeout(async () => {
-          this.comparativoDestino = input.value.trim() || 'todos';
+        const selStart = input.selectionStart;
+        const selEnd = input.selectionEnd;
+        clearTimeout(this.timerBuscaDestino);
+        this.timerBuscaDestino = setTimeout(async () => {
+          this.comparativoDestino = input.value.trim().length > 0 ? input.value : 'todos';
           await this.carregarDadosComparativos(true);
+          const estavaFocado = document.activeElement?.id === 'input-comparativo-destino';
           this.renderMetricsSection();
+          if (estavaFocado) {
+            const novoInput = this.container.querySelector('#input-comparativo-destino') as HTMLInputElement | null;
+            if (novoInput) {
+              novoInput.focus();
+              if (selStart !== null && selEnd !== null) {
+                try { novoInput.setSelectionRange(selStart, selEnd); } catch (_) {}
+              }
+            }
+          }
         }, 400);
       }
-    });
+    };
+    this.container.addEventListener('input', this.containerDestinoInputHandler);
   }
 
   /**
@@ -1011,6 +1088,8 @@ export class ComercialDashboard {
       <!-- SEÇÃO EXCLUSIVA DE ADMINS: PERFORMANCE DE CONSULTOR -->
       ${this.perfil?.role === 'admin' ? this.renderConsultantPerformanceTable(filteredOrc, filteredVia) : ''}
     `;
+
+    void this.renderNextTripEngineWidget();
   }
 
   /**
@@ -1357,8 +1436,6 @@ export class ComercialDashboard {
         </div>
       </section>
     `;
-
-    this.renderNextTripEngineWidget();
   }
 
   /**
@@ -1899,7 +1976,7 @@ export class ComercialDashboard {
                       : `<span style="color: ${currentFaixaColor}; border-color: ${currentFaixaColor}30; background-color: ${currentFaixaColor}10" class="px-1.5 py-0.5 border rounded text-[9px] font-black uppercase tracking-wider">${currentFaixaName}</span>`;
 
                     return `
-                      <div class="space-y-1.5 cursor-pointer hover:opacity-80 transition" title="Clique para ver o progresso individual deste consultor">
+                      <div class="meta-consultor-row space-y-1.5 cursor-pointer hover:opacity-80 transition" data-consultor-meta-id="${c.id}" title="Clique para ver o progresso individual deste consultor">
                         <div class="flex justify-between items-center text-xs">
                           <div class="flex items-center gap-2">
                             <div class="w-6 h-6 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center">
@@ -1983,7 +2060,7 @@ export class ComercialDashboard {
         dataAnteriorFim: this.comparativoCustomDatas.dataAnteriorFim,
         consultorId: this.selectedConsultantId,
         tipoProduto: this.comparativoTipoProduto,
-        destino: this.comparativoDestino,
+        destino: this.comparativoDestino === 'todos' ? 'todos' : this.comparativoDestino.trim(),
         userPerfil: this.perfil
       });
       this.dadosComparativos = result;
@@ -2078,7 +2155,7 @@ export class ComercialDashboard {
             <!-- Filtro de Destino (Busca rápida) -->
             <div class="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl h-[42px] shadow-xs">
               <span class="text-[10px] font-black uppercase text-slate-400 dark:text-slate-400 tracking-wider">Destino:</span>
-              <input type="text" id="input-comparativo-destino" placeholder="Ex: Paris, Europa, Disney..." value="${this.comparativoDestino === 'todos' ? '' : this.comparativoDestino}" class="text-xs font-bold bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none w-28 sm:w-36 placeholder:text-slate-400" />
+              <input type="text" id="input-comparativo-destino" placeholder="Ex: Paris, Europa, Disney..." value="${this.comparativoDestino === 'todos' ? '' : escapeHtml(this.comparativoDestino)}" class="text-xs font-bold bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none w-28 sm:w-36 placeholder:text-slate-400" />
               ${this.comparativoDestino !== 'todos' ? `
                 <button type="button" id="btn-limpar-destino-comparativo" class="text-xs text-slate-400 hover:text-rose-500 font-bold cursor-pointer">✕</button>
               ` : ''}
@@ -2683,26 +2760,7 @@ export class ComercialDashboard {
   }
 
   private showToast(message: string, type: 'success' | 'error' = 'success'): void {
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-      document.body.appendChild(toast);
-    }
-
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
-    }`;
-    toast.innerHTML = `${isSuccess ? '✅' : '❌'} ${message}`;
-
-    setTimeout(() => {
-      if (toast) {
-        toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
-      }
-    }, 3500);
+    showPaxFlowToast(message, type);
   }
 }
 

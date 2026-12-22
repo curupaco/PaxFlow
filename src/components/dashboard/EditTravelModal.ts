@@ -9,6 +9,7 @@ import { showCustomConfirm } from '../../services/dialog';
 import { SendTemplateMessageModal } from './SendTemplateMessageModal';
 import { renderHelpIcon } from '../../utils/helpHelper';
 import { podeAcessarFinanceiro } from '../../utils/permissaoFinanceiro';
+import { attachModalDismiss } from '../../utils/modalHelper';
 import { parsePnrText } from '../../utils/pnrParser';
 import { StudioExtractionService } from '../../services/studioExtractionService';import { ClienteDetalhesModal } from '../common/ClienteDetalhesModal';
 import { RemarcacaoModal } from './RemarcacaoModal';
@@ -70,6 +71,8 @@ export class EditTravelModal {
   private cachedFormasRecebimento: any[] | null = null;
   private cachedLocPagamentos: any[] | null = null;
   private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private mainFormDirty: boolean = false;
+  private static activeStaticCleanup: (() => void) | null = null;
 
   constructor(options: EditTravelModalOptions) {
     this.options = options;
@@ -81,7 +84,11 @@ export class EditTravelModal {
   public async open(tripId: string, activeTab: 'detalhes' | 'produtos' | 'vouchers' | 'comentarios' | 'reembolsos' = 'detalhes'): Promise<void> {
     this.tripId = tripId;
     this.currentActiveTab = activeTab;
+    this.mainFormDirty = false;
     this.expandedLocKeys.clear();
+
+    EditTravelModal.activeStaticCleanup?.();
+    EditTravelModal.activeStaticCleanup = null;
 
     // Destruir autocompletes ativos antes de reabrir/re-renderizar
     if (this.destAutocomplete) {
@@ -98,6 +105,15 @@ export class EditTravelModal {
     try {
       const modalWidthClass = 'max-w-5xl lg:max-w-6xl xl:max-w-7xl';
       this.renderModalOverlay(modalWidthClass);
+
+      const overlayLoadingEl = document.getElementById('modal-overlay');
+      if (overlayLoadingEl) {
+        this.modalDismissCleanup = attachModalDismiss({
+          overlay: overlayLoadingEl,
+          onClose: () => this.closeModal()
+        });
+        EditTravelModal.activeStaticCleanup = () => this.closeModal();
+      }
       
       const modalContent = document.getElementById('modal-content-container');
       if (!modalContent) return;
@@ -975,6 +991,31 @@ export class EditTravelModal {
       this.closeModal();
       await this.options.onUpdate(this.currentLoadedViagem);
     };
+    const overlayEl = document.getElementById('modal-overlay');
+    if (this.modalDismissCleanup) {
+      this.modalDismissCleanup();
+      this.modalDismissCleanup = null;
+    }
+    if (overlayEl) {
+      this.modalDismissCleanup = attachModalDismiss({
+        overlay: overlayEl,
+        onClose: handleClose,
+        hasUnsavedChanges: () => Boolean(this.selectedProductDirty || this.mainFormDirty)
+      });
+      EditTravelModal.activeStaticCleanup = () => {
+        if (this.modalDismissCleanup) {
+          this.modalDismissCleanup();
+          this.modalDismissCleanup = null;
+        }
+        if (this.keydownHandler) {
+          window.removeEventListener('keydown', this.keydownHandler);
+          this.keydownHandler = null;
+        }
+      };
+    }
+    const formEditarViagem = document.getElementById('form-editar-viagem');
+    formEditarViagem?.addEventListener('input', () => { this.mainFormDirty = true; });
+    formEditarViagem?.addEventListener('change', () => { this.mainFormDirty = true; });
     document.getElementById('btn-close-edit-modal-x')?.addEventListener('click', handleClose);
     document.getElementById('btn-close-edit-modal')?.addEventListener('click', handleClose);
     document.getElementById('btn-cancel-edit')?.addEventListener('click', handleClose);
@@ -1188,16 +1229,13 @@ export class EditTravelModal {
         if (currentStatus !== initialStatus) {
           btnSalvar?.removeAttribute('disabled');
           btnSalvar?.classList.remove('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
-          
-          btnCancelar?.removeAttribute('disabled');
-          btnCancelar?.classList.remove('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
         } else {
           btnSalvar?.setAttribute('disabled', 'true');
           btnSalvar?.classList.add('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
-          
-          btnCancelar?.setAttribute('disabled', 'true');
-          btnCancelar?.classList.add('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
         }
+        // Nunca travar o botão Cancelar em viagens conferidas
+        btnCancelar?.removeAttribute('disabled');
+        btnCancelar?.classList.remove('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
       }
 
       // Se alterou para Reembolso Solicitado e não existe processo na tabela reembolsos, dispara o modal detalhado
@@ -1219,8 +1257,6 @@ export class EditTravelModal {
               if (viagemProcessoConferido) {
                 btnSalvar?.setAttribute('disabled', 'true');
                 btnSalvar?.classList.add('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
-                btnCancelar?.setAttribute('disabled', 'true');
-                btnCancelar?.classList.add('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
               }
             }
           });
@@ -4635,7 +4671,15 @@ export class EditTravelModal {
     window.addEventListener('keydown', this.keydownHandler);
   }
 
+  private modalDismissCleanup: (() => void) | null = null;
+
   private closeModal(): void {
+    this.mainFormDirty = false;
+    EditTravelModal.activeStaticCleanup = null;
+    if (this.modalDismissCleanup) {
+      this.modalDismissCleanup();
+      this.modalDismissCleanup = null;
+    }
     if (this.keydownHandler) {
       window.removeEventListener('keydown', this.keydownHandler);
       this.keydownHandler = null;

@@ -1,8 +1,8 @@
 import { supabase, getSessaoAtual } from '../services/supabase';
 import { PerfilConsultor } from '../types';
-import { showCustomConfirm } from '../services/dialog';
+import { showCustomConfirm, showPaxFlowToast } from '../services/dialog';
 import { renderHelpIcon } from '../utils/helpHelper';
-import { highlightMatch, debounce } from '../utils/textHelper';
+import { highlightMatch, debounce, escapeHtml } from '../utils/textHelper';
 import { 
   formatStatusTratativa, 
   calculateSaldoReembolso,
@@ -235,7 +235,7 @@ export class ReembolsosPage {
         if (!createdAtStr) return;
 
         const info = this.calculateElapsedTimeInfo(createdAtStr);
-        el.textContent = info.diffString;
+        el.textContent = `${info.dias >= 30 ? '🚨 ' : ''}${info.diffString}`;
         if (info.dias >= 30) {
           el.classList.add('animate-pulse', 'border-rose-400', 'font-black', 'text-rose-600', 'bg-rose-100/90', 'dark:bg-rose-950/70');
           el.setAttribute('title', '🚨 Atenção: Processo aguardando há mais de 30 dias!');
@@ -252,16 +252,15 @@ export class ReembolsosPage {
     const agora = new Date();
 
     const diffMs = agora.getTime() - dataAbertura.getTime();
-    if (diffMs < 0) return { diffString: '0d 0h 0m 0s', dias: 0 };
+    if (diffMs < 0) return { diffString: '0d 0h 0m', dias: 0 };
 
     const totalSegundos = Math.floor(diffMs / 1000);
     const dias = Math.floor(totalSegundos / 86400);
     const horas = Math.floor((totalSegundos % 86400) / 3600);
     const minutos = Math.floor((totalSegundos % 3600) / 60);
-    const segundos = totalSegundos % 60;
 
     return {
-      diffString: `${dias}d ${horas}h ${minutos}m ${segundos}s`,
+      diffString: `${dias}d ${horas}h ${minutos}m`,
       dias
     };
   }
@@ -371,6 +370,20 @@ export class ReembolsosPage {
     const searchInput = document.getElementById('input-busca-reembolso') as HTMLInputElement;
     searchInput?.addEventListener('input', (e) => {
       this.debouncedSearch((e.target as HTMLInputElement).value);
+    });
+
+    document.getElementById('btn-limpar-busca-reembolso')?.addEventListener('click', () => {
+      this.buscaTermo = '';
+      this.render();
+      this.iniciarSlaTimer();
+    });
+
+    document.getElementById('btn-empty-limpar-reembolsos')?.addEventListener('click', () => {
+      this.buscaTermo = '';
+      this.activeStatusTab = 'todos';
+      this.activeFormaDevolucaoFilter = 'todas';
+      this.render();
+      this.iniciarSlaTimer();
     });
 
     // Filtro por Forma de Devolução
@@ -533,36 +546,7 @@ export class ReembolsosPage {
    * Exibe mensagens flutuantes (Toasts)
    */
   private showToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
-    let finalMessage = message;
-    if (err) {
-      const translator = (window as any).traduzirErro;
-      const translated = translator ? translator(err) : (err.message || err);
-      if (translated && !message.includes(translated)) {
-        finalMessage = `${message} Detalhes: ${translated}`;
-      }
-    }
-    const translatedMessage = (window as any).traduzirErro ? (window as any).traduzirErro(finalMessage) : finalMessage;
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-      document.body.appendChild(toast);
-    }
-
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
-    }`;
-    toast.innerHTML = `${isSuccess ? '✅' : '❌'} ${translatedMessage}`;
-
-    const duration = isSuccess ? 3500 : 5500;
-    setTimeout(() => {
-      if (toast) {
-        toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
-      }
-    }, duration);
+    showPaxFlowToast(message, type, err);
   }
 
   /**
@@ -751,7 +735,8 @@ export class ReembolsosPage {
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                   </svg>
                 </div>
-                <input id="input-busca-reembolso" type="text" placeholder="Pesquisar viagem, ID, produto, cliente, status..." value="${this.buscaTermo}" class="h-[42px] w-full text-xs font-semibold pl-10 pr-4 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition flex items-center" />
+                <input id="input-busca-reembolso" type="text" placeholder="Pesquisar viagem, ID, produto, cliente, status..." value="${escapeHtml(this.buscaTermo)}" class="h-[42px] w-full text-xs font-semibold pl-10 pr-9 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition flex items-center" />
+                ${this.buscaTermo ? `<button id="btn-limpar-busca-reembolso" type="button" title="Limpar busca" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-rose-500 font-black text-xs cursor-pointer">✕</button>` : ''}
               </div>
             </div>
 
@@ -773,6 +758,17 @@ export class ReembolsosPage {
                 </div>
                 <h3 class="text-sm font-extrabold text-slate-700 dark:text-slate-300">Nenhum reembolso encontrado</h3>
                 <p class="text-xs text-slate-400 dark:text-slate-400 font-medium max-w-sm mx-auto">Não encontramos nenhuma solicitação correspondente ao termo ou filtro selecionado.</p>
+                <div class="pt-1 flex justify-center">
+                  ${(this.buscaTermo || this.activeStatusTab !== 'todos' || this.activeFormaDevolucaoFilter !== 'todas') ? `
+                    <button id="btn-empty-limpar-reembolsos" type="button" class="h-[42px] px-4 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 font-extrabold text-xs uppercase tracking-wider rounded-xl border border-indigo-200 dark:border-indigo-800 transition cursor-pointer">
+                      Limpar filtros
+                    </button>
+                  ` : `
+                    <a href="#dashboard" class="h-[42px] px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md shadow-indigo-600/15 transition active:scale-95 cursor-pointer inline-flex items-center gap-1.5">
+                      <span>✈️</span><span>Ir para Viagens</span>
+                    </a>
+                  `}
+                </div>
               </div>
             ` : `
               <!-- Mobile View: Cards -->
@@ -822,17 +818,19 @@ export class ReembolsosPage {
 
                           <!-- Viagem / Localizador -->
                           <td class="py-3 px-4 whitespace-nowrap">
-                            <span class="block text-slate-800 dark:text-slate-100 font-bold">✈️ ${highlightMatch(r.viagem?.destino || 'Sem Destino', this.buscaTermo)}</span>
-                            <div class="flex items-center gap-1.5 mt-0.5">
-                              ${(r.viagem?.codigo_ref || r.viagem?.codigoRef) ? `
-                                <span class="inline-block px-1.5 py-0.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-650 dark:text-indigo-400 font-mono font-bold text-[9px] rounded uppercase border border-indigo-200/40 dark:border-indigo-850">
-                                  ${highlightMatch(r.viagem?.codigo_ref || r.viagem?.codigoRef, this.buscaTermo)}
+                            <a href="#dashboard${(r.viagem_id || r.viagem?.id) ? `?viagem=${r.viagem_id || r.viagem?.id}` : ''}" class="group block hover:text-indigo-600 dark:hover:text-indigo-400 transition" title="Abrir viagem no Painel de Viagens">
+                              <span class="block text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 font-bold">✈️ ${highlightMatch(r.viagem?.destino || 'Sem Destino', this.buscaTermo)}</span>
+                              <div class="flex items-center gap-1.5 mt-0.5">
+                                ${(r.viagem?.codigo_ref || r.viagem?.codigoRef) ? `
+                                  <span class="inline-block px-1.5 py-0.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-mono font-bold text-[9px] rounded uppercase border border-indigo-200/40 dark:border-indigo-800">
+                                    ${highlightMatch(r.viagem?.codigo_ref || r.viagem?.codigoRef, this.buscaTermo)}
+                                  </span>
+                                ` : ''}
+                                <span class="inline-block px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-extrabold text-[9px] rounded uppercase border border-slate-200/50 dark:border-slate-800">
+                                  LOC: ${highlightMatch(r.viagem?.codigo_localizador || 'S/ LOC', this.buscaTermo)}
                                 </span>
-                              ` : ''}
-                              <span class="inline-block px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-extrabold text-[9px] rounded uppercase border border-slate-200/50 dark:border-slate-800">
-                                LOC: ${highlightMatch(r.viagem?.codigo_localizador || 'S/ LOC', this.buscaTermo)}
-                              </span>
-                            </div>
+                              </div>
+                            </a>
                           </td>
 
                           <!-- Passageiro -->
@@ -892,7 +890,7 @@ export class ReembolsosPage {
                                   ? 'animate-pulse font-black text-rose-600 dark:text-rose-400 bg-rose-100/90 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-700 shadow-2xs' 
                                   : 'font-extrabold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60'
                               }" data-created-at="${dataAberturaStr}">
-                                ${ehSlaCritico ? '🚨 ' : ''}Calculando...
+                                ${ehSlaCritico ? '🚨 ' : ''}${dataAberturaStr ? this.calculateElapsedTime(dataAberturaStr) : '—'}
                               </span>
                             `}
                           </td>

@@ -5,6 +5,7 @@ import {
   DashboardFilterBarHandlers
 } from './DashboardFilterBar';
 import { DashboardFilterEngine } from './DashboardFilterEngine';
+import { carregarFiltroSessao, salvarFiltroSessao, limparFiltroSessao } from '../../utils/uiFilterSession';
 
 export interface DashboardFilterStateConfig {
   user: any;
@@ -71,6 +72,7 @@ export class DashboardFilterStateManager {
   public advTags: string[] = [];
 
   private config: DashboardFilterStateConfig;
+  private hydratedUserId: string | null = null;
 
   constructor(config: DashboardFilterStateConfig) {
     this.config = config;
@@ -80,10 +82,118 @@ export class DashboardFilterStateManager {
         this.viewModeMonth = savedMode;
       }
     } catch (e) {}
+
+    if (this.config.user?.id) {
+      this.hydrateFromSession();
+    }
+  }
+
+  private getSessionKey(): string {
+    return `viagens-filtros:${this.config.user?.id || 'anon'}`;
+  }
+
+  public hydrateFromSession(): void {
+    const uid = this.config.user?.id || null;
+    if (uid && this.hydratedUserId === uid) return;
+    this.hydratedUserId = uid;
+
+    const sessao = carregarFiltroSessao<Record<string, any> | null>(this.getSessionKey(), null);
+    if (sessao && typeof sessao === 'object') {
+      if (sessao.viewModeMonth === 'all' || sessao.viewModeMonth === 'current') this.viewModeMonth = sessao.viewModeMonth;
+      if (this.config.perfil?.role === 'admin' && typeof sessao.selectedConsultantId === 'string') {
+        this.selectedConsultantId = sessao.selectedConsultantId;
+      }
+      if (typeof sessao.activeStatusTab === 'string') this.activeStatusTab = sessao.activeStatusTab;
+      if (typeof sessao.buscaTermo === 'string') this.buscaTermo = sessao.buscaTermo;
+      if (sessao.confFilters && typeof sessao.confFilters === 'object') {
+        this.confFilters = { ...this.confFilters, ...sessao.confFilters };
+      }
+      if (typeof sessao.dataFinStart === 'string') this.dataFinStart = sessao.dataFinStart;
+      if (typeof sessao.dataFinEnd === 'string') this.dataFinEnd = sessao.dataFinEnd;
+      if (typeof sessao.dataIdaStart === 'string') this.dataIdaStart = sessao.dataIdaStart;
+      if (typeof sessao.dataIdaEnd === 'string') this.dataIdaEnd = sessao.dataIdaEnd;
+      if (typeof sessao.dataVoltaStart === 'string') this.dataVoltaStart = sessao.dataVoltaStart;
+      if (typeof sessao.dataVoltaEnd === 'string') this.dataVoltaEnd = sessao.dataVoltaEnd;
+      if (typeof sessao.advMesAno === 'string') this.advMesAno = sessao.advMesAno;
+      if (Array.isArray(sessao.advProdutos)) this.advProdutos = sessao.advProdutos;
+      if (sessao.advProdutoMatchMode === 'AND' || sessao.advProdutoMatchMode === 'OR') this.advProdutoMatchMode = sessao.advProdutoMatchMode;
+      if (Array.isArray(sessao.advDestinos)) this.advDestinos = sessao.advDestinos;
+      if (typeof sessao.advFornecedor === 'string') this.advFornecedor = sessao.advFornecedor;
+      if (Array.isArray(sessao.advConsultores)) this.advConsultores = sessao.advConsultores;
+      if (Array.isArray(sessao.advFormasRecebimento)) this.advFormasRecebimento = sessao.advFormasRecebimento;
+      if (Array.isArray(sessao.advOrigensLead)) this.advOrigensLead = sessao.advOrigensLead;
+      if (Array.isArray(sessao.advPaxFaixas)) this.advPaxFaixas = sessao.advPaxFaixas;
+      if (Array.isArray(sessao.advTags)) this.advTags = sessao.advTags;
+      if (typeof sessao.advMarkupRav === 'string') this.advMarkupRav = sessao.advMarkupRav as any;
+      if (typeof sessao.advAnexos === 'string') this.advAnexos = sessao.advAnexos as any;
+      if (typeof sessao.advSla === 'string') this.advSla = sessao.advSla as any;
+      if (Array.isArray(sessao.advRiskScore)) this.advRiskScore = sessao.advRiskScore;
+
+      const numFields = [
+        'advValorMin', 'advValorMax', 'advTarifaMin', 'advTarifaMax',
+        'advTaxaMin', 'advTaxaMax', 'advComissaoMin', 'advComissaoMax',
+        'advMarkupMin', 'advMarkupMax', 'advRavMin', 'advRavMax',
+        'advRentabilidadeMin', 'advRentabilidadeMax'
+      ] as const;
+      for (const f of numFields) {
+        if (sessao[f] === null || typeof sessao[f] === 'number') {
+          (this as any)[f] = sessao[f];
+        }
+      }
+    }
+  }
+
+  public persistSessionFilters(): void {
+    salvarFiltroSessao(this.getSessionKey(), {
+      viewModeMonth: this.viewModeMonth,
+      selectedConsultantId: this.selectedConsultantId,
+      activeStatusTab: this.activeStatusTab,
+      buscaTermo: this.buscaTermo,
+      confFilters: this.confFilters,
+      dataFinStart: this.dataFinStart,
+      dataFinEnd: this.dataFinEnd,
+      dataIdaStart: this.dataIdaStart,
+      dataIdaEnd: this.dataIdaEnd,
+      dataVoltaStart: this.dataVoltaStart,
+      dataVoltaEnd: this.dataVoltaEnd,
+      advMesAno: this.advMesAno,
+      advProdutos: this.advProdutos,
+      advProdutoMatchMode: this.advProdutoMatchMode,
+      advDestinos: this.advDestinos,
+      advFornecedor: this.advFornecedor,
+      advConsultores: this.advConsultores,
+      advFormasRecebimento: this.advFormasRecebimento,
+      advOrigensLead: this.advOrigensLead,
+      advPaxFaixas: this.advPaxFaixas,
+      advTags: this.advTags,
+      advMarkupRav: this.advMarkupRav,
+      advAnexos: this.advAnexos,
+      advSla: this.advSla,
+      advRiskScore: this.advRiskScore,
+      advValorMin: this.advValorMin,
+      advValorMax: this.advValorMax,
+      advTarifaMin: this.advTarifaMin,
+      advTarifaMax: this.advTarifaMax,
+      advTaxaMin: this.advTaxaMin,
+      advTaxaMax: this.advTaxaMax,
+      advComissaoMin: this.advComissaoMin,
+      advComissaoMax: this.advComissaoMax,
+      advMarkupMin: this.advMarkupMin,
+      advMarkupMax: this.advMarkupMax,
+      advRavMin: this.advRavMin,
+      advRavMax: this.advRavMax,
+      advRentabilidadeMin: this.advRentabilidadeMin,
+      advRentabilidadeMax: this.advRentabilidadeMax
+    });
   }
 
   public updateConfig(config: Partial<DashboardFilterStateConfig>): void {
+    const prevUserId = this.config.user?.id || null;
     this.config = { ...this.config, ...config };
+    const nextUserId = this.config.user?.id || null;
+    if (nextUserId && nextUserId !== prevUserId) {
+      this.hydrateFromSession();
+    }
   }
 
   public getState(): DashboardFilterState {
@@ -233,6 +343,7 @@ export class DashboardFilterStateManager {
         try {
           localStorage.setItem('paxflow-view-mode-month', mode);
         } catch (e) {}
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleFiltersPanel: () => {
@@ -245,6 +356,7 @@ export class DashboardFilterStateManager {
             localStorage.setItem('paxflow-view-mode-month', 'all');
           } catch (e) {}
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onCollapseFiltersPanel: () => {
@@ -253,6 +365,7 @@ export class DashboardFilterStateManager {
       },
       onApplyFilters: () => {
         this.showFiltersPanel = false;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleConfPopover: () => {
@@ -265,6 +378,7 @@ export class DashboardFilterStateManager {
       },
       onSelectConsultor: (id) => {
         this.selectedConsultantId = id;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onNovaViagem: () => {
@@ -275,26 +389,32 @@ export class DashboardFilterStateManager {
       },
       onSelectStatusTab: (statusKey) => {
         this.activeStatusTab = statusKey;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onDateFilterChange: (field, value) => {
         (this as any)[field] = value;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onAdvMesAnoChange: (value) => {
         this.advMesAno = value;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onAdvDestinoChange: (value) => {
         this.advDestinos = value ? [value] : [];
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onAdvFornecedorChange: (value) => {
         this.advFornecedor = value;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onNumericFilterChange: (field, value) => {
         (this as any)[field] = value;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onClearAdvFinancas: () => {
@@ -313,18 +433,22 @@ export class DashboardFilterStateManager {
         this.advRentabilidadeMin = null;
         this.advRentabilidadeMax = null;
         this.advMarkupRav = 'todos';
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleMarkupRav: (val) => {
         this.advMarkupRav = val as any;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleMatchMode: (mode) => {
         this.advProdutoMatchMode = mode;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onClearAdvProdutos: () => {
         this.advProdutos = [];
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvProduto: (pId) => {
@@ -333,6 +457,7 @@ export class DashboardFilterStateManager {
         } else {
           this.advProdutos.push(pId);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvConsultor: (cId) => {
@@ -341,10 +466,12 @@ export class DashboardFilterStateManager {
         } else {
           this.advConsultores.push(cId);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onClearAdvConsultores: () => {
         this.advConsultores = [];
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvForma: (fKey) => {
@@ -353,10 +480,12 @@ export class DashboardFilterStateManager {
         } else {
           this.advFormasRecebimento.push(fKey);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onClearAdvFormas: () => {
         this.advFormasRecebimento = [];
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvOrigem: (oKey) => {
@@ -365,6 +494,7 @@ export class DashboardFilterStateManager {
         } else {
           this.advOrigensLead.push(oKey);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvPax: (paxKey) => {
@@ -373,6 +503,7 @@ export class DashboardFilterStateManager {
         } else {
           this.advPaxFaixas.push(paxKey);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvTag: (tagName) => {
@@ -381,18 +512,22 @@ export class DashboardFilterStateManager {
         } else {
           this.advTags.push(tagName);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onClearAdvTags: () => {
         this.advTags = [];
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvAnexo: (anexoVal) => {
         this.advAnexos = anexoVal as any;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvSla: (slaVal) => {
         this.advSla = (this.advSla === slaVal ? 'todos' : slaVal) as any;
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleAdvRisk: (riskVal) => {
@@ -401,22 +536,27 @@ export class DashboardFilterStateManager {
         } else {
           this.advRiskScore.push(riskVal);
         }
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onToggleConfFilter: (key) => {
         this.confFilters[key] = !this.confFilters[key];
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onConfAtalho100: () => {
         this.confFilters = { finPendente: false, finOk: true, procPendente: false, procOk: true };
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onConfAtalhoNenhum: () => {
         this.confFilters = { finPendente: true, finOk: false, procPendente: true, procOk: false };
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onConfLimpar: () => {
         this.confFilters = { finPendente: false, finOk: false, procPendente: false, procOk: false };
+        this.persistSessionFilters();
         this.config.onStateChange();
       },
       onResetAllFilters: () => {
@@ -481,6 +621,7 @@ export class DashboardFilterStateManager {
       procOk: false
     };
     this.activeStatusTab = 'todos';
+    limparFiltroSessao(this.getSessionKey());
     this.config.onStateChange();
   }
 
@@ -574,6 +715,7 @@ export class DashboardFilterStateManager {
     } else if (filterKey === 'status') {
       this.activeStatusTab = 'todos';
     }
+    this.persistSessionFilters();
     this.config.onStateChange();
   }
 }

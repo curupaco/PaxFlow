@@ -841,7 +841,12 @@ export class EscalaView {
 
       if (isCurrentlyOffOrVacation && isSettingWorkShift) {
         const confirmMsg = `⚠️ ALERTA DE CONFLITO OPERACIONAL:\n\n${consultor} está registrado(a) como "${currentVal}" no dia ${dayIdx + 1}/${this.escalaMes}.\n\nDeseja realmente sobrepor este registro por um turno de trabalho normal (${finalVal})?`;
-        if (!confirm(confirmMsg)) {
+        const okConflito = await showCustomConfirm(confirmMsg, 'Conflito na Escala', {
+          isDestructive: true,
+          confirmText: 'Sim, Sobrepor',
+          cancelText: 'Cancelar'
+        });
+        if (!okConflito) {
           return;
         }
       }
@@ -1758,7 +1763,12 @@ export class EscalaView {
 
     if (btnCancelar) {
       (btnCancelar as HTMLElement).onclick = async () => {
-        if (!confirm('Deseja realmente cancelar esta solicitação de escala?')) return;
+        const okCancel = await showCustomConfirm('Deseja realmente cancelar esta solicitação de escala?', 'Cancelar Solicitação', {
+          isDestructive: true,
+          confirmText: 'Sim, Cancelar',
+          cancelText: 'Voltar'
+        });
+        if (!okCancel) return;
         await EscalaService.cancelarSolicitacao(sol.id, this.user?.id || '');
         close();
         this.showToast('Solicitação cancelada com sucesso.', 'success');

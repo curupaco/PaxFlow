@@ -1975,6 +1975,18 @@ Essa prática foi **100% expurgada**:
    - Padronizada a largura mínima (`min-w-[620px]` a `min-w-[820px]`) diretamente nas tags `<table>` dos módulos de Relatórios (Financeiro, Comercial, Operações e Inteligência), Configurações e Cadastros, garantindo que o arraste lateral funcione sem cortes em smartphones.
    - Em `src/index.css`, o bloco `@media (max-width: 768px)` passou a exibir uma barra de rolagem fina (`4px`) em `.custom-scrollbar` para sinalizar visualmente a disponibilidade de rolagem horizontal.
 
+### 3.69 Polimento Global de UX, Fluxos, Atalhos & Ergonomia 1366×768
+1. **Fundação Global (`main.ts`, `GlobalHeaderSearch.ts`, `dialog.ts`, `modalHelper.ts`)**:
+   - **Sincronização de Rotas & Busca Global**: Deduplicação do listener `hashchange` e sincronização automática de `window.location.hash` em `navigate()`. A Busca Global passou a suportar `Ctrl+K` / `/`, navegação por teclado (`↑`, `↓`, `Enter`, `Esc`), seção de comandos rápidos (`⚡ Ir rápido para...`), e integração direta nas telas de Clientes e Inbox.
+   - **Modais, Loading & Toasts Unificados**: `attachModalDismiss` padroniza fechamento por `Esc` e clique no backdrop (com guarda contra arrasto e confirmação de alterações não salvas) em Viagens, Orçamentos, Reembolsos, Conciliação, Financeiro, Studio, Cadastros e Configurações; `withButtonLoading` previne cliques duplos em operações assíncronas; `showPaxFlowToast` (`z-[100010]`) unifica o feedback visual em todo o app.
+2. **Correções de Fluxo e Consistência Operacional**:
+   - **Financeiro & Relatórios**: Correção de `data-id` na baixa rápida do fluxo de caixa, filtro de ano, exportação DRE consolidada no padrão PT-BR (`gerarCsvDreConsolidado` em `csvFormatHelper.ts`), ocultação do botão CSV em abas sem exportação tabular, CSV de embarques/satisfação respeitando filtros ativos e preservação de `periodoGerencial` e estado da barra lateral.
+   - **Next Trip, Comercial, Studio, Orçamentos, Clientes, Reembolsos, Inbox, Cadastros e Configurações**: Remoção de snooze prematuro no Next Trip; exposição do widget Next Trip e clique em linhas de meta no Comercial; sincronização de título Hotel/Passeio, auto-save antes do PDF e `destroy()` no Studio; correção de ícones de temperatura, máscara/autocomplete na edição e busca local no Kanban de Orçamentos; guarda de formulário sujo em Clientes/Cadastros/Configurações; SLA imediato e link clicável para Viagens em Reembolsos; busca com debounce sem perda de foco/scroll no Inbox; preservação de formulário ao selecionar emoji em Cadastros; correção dos IDs/seletores e botão cancelar do importador CSV em Configurações.
+3. **Ergonomia 1366×768, Memória de Filtros (`uiFilterSession.ts`) & Empty States**:
+   - Remoção de alturas rígidas que geravam rolagem dupla (`Dashboard.ts`, `Orcamentos.ts`, `StudioPage.ts`, `Conciliacao.ts`).
+   - Persistência de filtros de UI na sessão (`sessionStorage`) com escopo isolado por usuário (`paxflow_ui_filter_<modulo>:<userId>`, ex.: `'viagens-filtros:<userId>'`, `'orcamentos-filtros:<userId>'`, `'relatorios-filtros:<userId>'`) e limpeza automática (`limparTodosFiltrosSessao()`) ao trocar de conta, entrar/sair do modo Sandbox ou efetuar logout.
+   - Botões `✕` para limpeza rápida de buscas locais e estados vazios acionáveis (`Limpar filtros` / CTA principal) em Viagens, Orçamentos, Clientes e Reembolsos.
+
 ---
 
 ## 4. Diferenciais Competitivos

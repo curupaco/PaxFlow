@@ -7,6 +7,7 @@
  */
 
 import { supabase } from '../../services/supabase';
+import { attachModalDismiss, withButtonLoading } from '../../utils/modalHelper';
 import { DestinosAutocomplete } from '../DestinosAutocomplete';
 import {
   renderCurrencyInputHTML,
@@ -73,6 +74,17 @@ export class NovaViagemModal {
             </div>
           </div>
         `;
+        const overlayAviso = document.getElementById('modal-overlay');
+        if (this.modalDismissCleanup) {
+          this.modalDismissCleanup();
+          this.modalDismissCleanup = null;
+        }
+        if (overlayAviso) {
+          this.modalDismissCleanup = attachModalDismiss({
+            overlay: overlayAviso,
+            onClose: () => this.close()
+          });
+        }
         document.getElementById('btn-fechar-aviso')?.addEventListener('click', () => this.close());
         return;
       }
@@ -189,6 +201,29 @@ export class NovaViagemModal {
       document.getElementById('btn-close-viagem-x')?.addEventListener('click', handleClose);
       document.getElementById('btn-cancel-viagem')?.addEventListener('click', handleClose);
 
+      const overlayEl = document.getElementById('modal-overlay');
+      if (this.modalDismissCleanup) {
+        this.modalDismissCleanup();
+        this.modalDismissCleanup = null;
+      }
+      if (overlayEl) {
+        this.modalDismissCleanup = attachModalDismiss({
+          overlay: overlayEl,
+          onClose: handleClose,
+          hasUnsavedChanges: () => {
+            const c = (document.getElementById('select-viagem-cliente') as HTMLSelectElement | null)?.value;
+            const d = (document.getElementById('input-viagem-destino') as HTMLInputElement | null)?.value?.trim();
+            const l = (document.getElementById('input-viagem-loc') as HTMLInputElement | null)?.value?.trim();
+            const i = (document.getElementById('input-viagem-ida') as HTMLInputElement | null)?.value?.trim();
+            const vt = (document.getElementById('input-viagem-volta') as HTMLInputElement | null)?.value?.trim();
+            const df = (document.getElementById('input-viagem-data-financeiro') as HTMLInputElement | null)?.value?.trim();
+            const v = (document.getElementById('input-viagem-valor') as HTMLInputElement | null)?.value?.trim();
+            const o = (document.getElementById('textarea-viagem-obs') as HTMLTextAreaElement | null)?.value?.trim();
+            return Boolean(c || d || l || i || vt || df || v || o);
+          }
+        });
+      }
+
       const form = document.getElementById('form-nova-viagem') as HTMLFormElement;
       form?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -253,20 +288,23 @@ export class NovaViagemModal {
           observacoes: obs || null
         };
 
-        try {
-          const { error } = await supabase
-            .from('viagens')
-            .insert(payload);
+        const btnSubmit = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+        await withButtonLoading(btnSubmit, 'Salvando...', async () => {
+          try {
+            const { error } = await supabase
+              .from('viagens')
+              .insert(payload);
 
-          if (error) throw error;
+            if (error) throw error;
 
-          showToast('Viagem cadastrada com sucesso!', 'success');
-          this.close();
-          await onSuccess();
-        } catch (err: any) {
-          console.error('Erro ao cadastrar viagem:', err);
-          showToast('Erro ao criar viagem.', 'error', err);
-        }
+            showToast('Viagem cadastrada com sucesso!', 'success');
+            this.close();
+            await onSuccess();
+          } catch (err: any) {
+            console.error('Erro ao cadastrar viagem:', err);
+            showToast('Erro ao criar viagem.', 'error', err);
+          }
+        });
       });
 
     } catch (err: any) {
@@ -280,6 +318,10 @@ export class NovaViagemModal {
    * Renderiza a estrutura base de overlay do modal
    */
   public static renderModalOverlay(maxWidthClass: string = 'max-w-lg'): void {
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
     let overlay = document.getElementById('modal-overlay');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -317,7 +359,18 @@ export class NovaViagemModal {
   /**
    * Fecha o modal
    */
+  private static closeTimer: any = null;
+  private static modalDismissCleanup: (() => void) | null = null;
+
   public static close(): void {
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+    if (this.modalDismissCleanup) {
+      this.modalDismissCleanup();
+      this.modalDismissCleanup = null;
+    }
     if (this.destAutocomplete) {
       this.destAutocomplete.destroy();
       this.destAutocomplete = null;
@@ -329,7 +382,8 @@ export class NovaViagemModal {
       container.classList.add('scale-95');
       overlay.classList.remove('opacity-100', 'pointer-events-auto');
       overlay.classList.add('opacity-0', 'pointer-events-none');
-      setTimeout(() => {
+      this.closeTimer = setTimeout(() => {
+        this.closeTimer = null;
         overlay.remove();
       }, 300);
     }

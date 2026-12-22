@@ -81,9 +81,11 @@ export class RelatoriosShellView {
           </div>
           
           <div class="flex items-center gap-2 w-full sm:w-auto flex-wrap sm:flex-nowrap">
-            <button id="btn-export-csv" class="w-full sm:w-auto px-4 h-[42px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer">
-              📥 Exportar Excel (CSV)
-            </button>
+            ${!['metas_campanhas', 'riscopreditivo', 'claudia_ia'].includes(activeTab) ? `
+              <button id="btn-export-csv" class="w-full sm:w-auto px-4 h-[42px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer">
+                📥 Exportar Excel (CSV)
+              </button>
+            ` : ''}
             <button id="btn-print-pdf" class="w-full sm:w-auto px-4 h-[42px] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black rounded-xl transition flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/10 cursor-pointer">
               🖨️ Imprimir PDF
             </button>
@@ -161,7 +163,6 @@ export class RelatoriosShellView {
                   ${isAdmin ? `<option value="claudia_ia" ${activeTab === 'claudia_ia' ? 'selected' : ''}>🤖 Claudia (Triagem IA)</option>` : ''}
                 </optgroup>
                 <optgroup label="💰 FINANCEIRO & AUDITORIA">
-                  <option value="faturamento" ${activeTab === 'faturamento' ? 'selected' : ''}>💰 Faturamento</option>
                   ${isAdmin ? `<option value="auditoria" ${activeTab === 'auditoria' ? 'selected' : ''}>🪙 Recebimentos & Auditoria</option>` : ''}
                   <option value="perdas" ${activeTab === 'perdas' ? 'selected' : ''}>📉 Desistências & Perdas</option>
                 </optgroup>
@@ -169,7 +170,6 @@ export class RelatoriosShellView {
                   ${isAdmin ? `<option value="prazos" ${activeTab === 'prazos' ? 'selected' : ''}>⏰ Controle de SLAs</option>` : ''}
                   ${isAdmin ? `<option value="posvenda" ${activeTab === 'posvenda' ? 'selected' : ''}>✈️ Pós-Venda & SLAs</option>` : ''}
                   <option value="satisfacao" ${activeTab === 'satisfacao' ? 'selected' : ''}>⭐ Pesquisa de Satisfação (NPS)</option>
-                  <option value="embarques" ${activeTab === 'embarques' ? 'selected' : ''}>🛫 Relatório de Embarques e Voos</option>
                 </optgroup>
                 ${isAdmin ? `
                   <optgroup label="👥 GESTÃO DE EQUIPE">

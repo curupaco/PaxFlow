@@ -14,7 +14,7 @@
 #paxflow-toast,
 #paxflow-version-toast,
 .paxflow-toast-notification {
-  z-index: 99999 !important;
+  z-index: 100010 !important;
 }
 
 .pt-safe {
@@ -470,6 +470,12 @@ html.dark .pf-bottom-sheet-content {
   #modal-container input,
   #modal-container textarea {
     font-size: 16px !important;
+  }
+}
+
+@media (min-width: 768px) {
+  #app-sidebar.sidebar-collapsed ~ div .studio-bottom-bar {
+    left: 5rem;
   }
 }
 

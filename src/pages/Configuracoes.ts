@@ -3,11 +3,13 @@ import { PerfilConsultor, GlobalSettings } from '../types';
 import { getAvatarSvg, AVATAR_OPTIONS, mesclarAvataresLocais, salvarAvatarLocal } from '../services/avatars';
 
 import { renderEmailInputHTML, setupFormValidation } from '../utils/masks';
-import { showCustomAlert } from '../services/dialog';
+import { showCustomAlert, showCustomConfirm } from '../services/dialog';
+import { attachModalDismiss, withButtonLoading } from '../utils/modalHelper';
 import { parseCSV, batchInsertOrcamentos, formatBrDateToYmd, parseBrFloat } from '../services/csvImporter';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { podeAcessarFinanceiro } from '../utils/permissaoFinanceiro';
 import { ClaudiaConfigTabView } from '../components/configuracoes/ClaudiaConfigTabView';
+import { escapeHtml } from '../utils/textHelper';
 
 
 declare const process: any;
@@ -120,6 +122,8 @@ export class ConfiguracoesPage {
   // Propriedades do estado de importação de CSV
   private parsedHeaders: string[] = [];
   private csvRows: string[][] = [];
+  private formDirty: boolean = false;
+  private modalDismissCleanup: (() => void) | null = null;
   private uniqueAttendants: string[] = [];
   private columnMapping: { [key: string]: string } = {};
   private attendantMapping: { [key: string]: string } = {};
@@ -179,7 +183,10 @@ export class ConfiguracoesPage {
    * Destrutor da página para limpar listeners globais
    */
   public destroy(): void {
-
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('novo-consultor-overlay')?.remove();
+    document.getElementById('editar-consultor-overlay')?.remove();
   }
 
   /**
@@ -391,7 +398,16 @@ export class ConfiguracoesPage {
   /**
    * Altera a aba ativa e re-renderiza o componente
    */
-  private switchTab(tab: 'branding' | 'automacoes' | 'claudia' | 'integracoes' | 'consultores' | 'importacoes'): void {
+  private async switchTab(tab: 'branding' | 'automacoes' | 'claudia' | 'integracoes' | 'consultores' | 'importacoes'): Promise<void> {
+    if (this.activeTab === tab) return;
+    if (this.formDirty) {
+      const confirmar = await showCustomConfirm(
+        'Existem alterações não salvas nesta aba. Deseja descartá-las e trocar de aba?',
+        'Descartar Alterações'
+      );
+      if (!confirmar) return;
+    }
+    this.formDirty = false;
     this.activeTab = tab;
     this.render();
     this.setupEventListeners();
@@ -402,12 +418,12 @@ export class ConfiguracoesPage {
    */
   private setupEventListeners(): void {
     // Configura os botões da barra lateral Master-Detail
-    document.getElementById('tab-branding-btn')?.addEventListener('click', () => this.switchTab('branding'));
-    document.getElementById('tab-automacoes-btn')?.addEventListener('click', () => this.switchTab('automacoes'));
-    document.getElementById('tab-claudia-btn')?.addEventListener('click', () => this.switchTab('claudia'));
-    document.getElementById('tab-integracoes-btn')?.addEventListener('click', () => this.switchTab('integracoes'));
-    document.getElementById('tab-consultores-btn')?.addEventListener('click', () => this.switchTab('consultores'));
-    document.getElementById('tab-importacoes-btn')?.addEventListener('click', () => this.switchTab('importacoes'));
+    document.getElementById('tab-branding-btn')?.addEventListener('click', () => void this.switchTab('branding'));
+    document.getElementById('tab-automacoes-btn')?.addEventListener('click', () => void this.switchTab('automacoes'));
+    document.getElementById('tab-claudia-btn')?.addEventListener('click', () => void this.switchTab('claudia'));
+    document.getElementById('tab-integracoes-btn')?.addEventListener('click', () => void this.switchTab('integracoes'));
+    document.getElementById('tab-consultores-btn')?.addEventListener('click', () => void this.switchTab('consultores'));
+    document.getElementById('tab-importacoes-btn')?.addEventListener('click', () => void this.switchTab('importacoes'));
 
     if (this.activeTab === 'branding') {
       this.setupBrandingEvents();
@@ -429,6 +445,8 @@ export class ConfiguracoesPage {
    */
   private setupBrandingEvents(): void {
     const form = document.getElementById('form-config-branding') as HTMLFormElement;
+    form?.addEventListener('input', () => { this.formDirty = true; });
+    form?.addEventListener('change', () => { this.formDirty = true; });
     setupFormValidation('form-config-branding', [
       { id: 'input-email-suporte', type: 'email' }
     ]);
@@ -437,41 +455,45 @@ export class ConfiguracoesPage {
       e.preventDefault();
       if (!this.settings) return;
 
-      const agencyNameVal = (document.getElementById('input-agency-name') as HTMLInputElement).value;
-      const emailSuporteVal = (document.getElementById('input-email-suporte') as HTMLInputElement).value;
-      const taxaVal = Number((document.getElementById('input-taxa') as HTMLInputElement).value);
-      const limiteUploadVal = Number((document.getElementById('input-limite-upload') as HTMLInputElement).value);
-      const primaryColorVal = (document.getElementById('input-agency-primary-color') as HTMLInputElement).value;
-      const logoUrlVal = (document.getElementById('input-agency-logo-url') as HTMLInputElement).value;
-      const copilotoAtivoVal = (document.getElementById('input-copiloto-ativo') as HTMLInputElement)?.checked ?? true;
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Salvando...', async () => {
+        const agencyNameVal = (document.getElementById('input-agency-name') as HTMLInputElement).value;
+        const emailSuporteVal = (document.getElementById('input-email-suporte') as HTMLInputElement).value;
+        const taxaVal = Number((document.getElementById('input-taxa') as HTMLInputElement).value);
+        const limiteUploadVal = Number((document.getElementById('input-limite-upload') as HTMLInputElement).value);
+        const primaryColorVal = (document.getElementById('input-agency-primary-color') as HTMLInputElement).value;
+        const logoUrlVal = (document.getElementById('input-agency-logo-url') as HTMLInputElement).value;
+        const copilotoAtivoVal = (document.getElementById('input-copiloto-ativo') as HTMLInputElement)?.checked ?? true;
 
-      const payload = {
-        agency_name: agencyNameVal,
-        email_suporte: emailSuporteVal,
-        taxa_cancelamento_padrao: taxaVal,
-        limite_upload_mb: limiteUploadVal,
-        agency_primary_color: primaryColorVal,
-        agency_logo_url: logoUrlVal,
-        copiloto_ativo: copilotoAtivoVal
-      };
+        const payload = {
+          agency_name: agencyNameVal,
+          email_suporte: emailSuporteVal,
+          taxa_cancelamento_padrao: taxaVal,
+          limite_upload_mb: limiteUploadVal,
+          agency_primary_color: primaryColorVal,
+          agency_logo_url: logoUrlVal,
+          copiloto_ativo: copilotoAtivoVal
+        };
 
-      try {
-        const { error } = await supabase
-          .from('global_settings')
-          .update(payload)
-          .eq('id', this.settings.id);
+        try {
+          const { error } = await supabase
+            .from('global_settings')
+            .update(payload)
+            .eq('id', this.settings!.id);
 
-        if (error) throw error;
+          if (error) throw error;
 
-        this.showToast('Identidade visual e marca salvas com sucesso!', 'success');
-        await this.loadSettings();
-        window.dispatchEvent(new CustomEvent('paxflow-settings-updated', { detail: this.settings }));
-        this.render();
-        this.setupEventListeners();
-      } catch (err: any) {
-        console.error('Erro ao salvar marca:', err);
-        this.showToast('Falha ao gravar configurações de marca.', 'error');
-      }
+          this.formDirty = false;
+          this.showToast('Identidade visual e marca salvas com sucesso!', 'success');
+          await this.loadSettings();
+          window.dispatchEvent(new CustomEvent('paxflow-settings-updated', { detail: this.settings }));
+          this.render();
+          this.setupEventListeners();
+        } catch (err: any) {
+          console.error('Erro ao salvar marca:', err);
+          this.showToast('Falha ao gravar configurações de marca.', 'error');
+        }
+      });
     });
 
     // Color picker listener
@@ -536,6 +558,8 @@ export class ConfiguracoesPage {
 
     // Alteração de Senha do Administrador
     const formSenha = document.getElementById('form-senha-admin') as HTMLFormElement;
+    formSenha?.addEventListener('input', () => { this.formDirty = true; });
+    formSenha?.addEventListener('change', () => { this.formDirty = true; });
     formSenha?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const novaSenha = (document.getElementById('input-nova-senha') as HTMLInputElement).value;
@@ -554,6 +578,7 @@ export class ConfiguracoesPage {
         const { error } = await atualizarSenhaAtual(novaSenha);
         if (error) throw error;
 
+        this.formDirty = false;
         this.showToast('Sua senha foi alterada com sucesso!', 'success');
         formSenha.reset();
       } catch (err: any) {
@@ -568,48 +593,54 @@ export class ConfiguracoesPage {
    */
   private setupIntegracoesEvents(): void {
     const form = document.getElementById('form-config-integracoes') as HTMLFormElement;
+    form?.addEventListener('input', () => { this.formDirty = true; });
+    form?.addEventListener('change', () => { this.formDirty = true; });
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!this.settings) return;
 
-      const digisacDomainVal = (document.getElementById('input-digisac-domain') as HTMLInputElement).value;
-      const digisacServiceIdVal = (document.getElementById('input-digisac-service-id') as HTMLInputElement).value;
-      const digisacTokenVal = (document.getElementById('input-digisac-token') as HTMLInputElement).value;
-      const digisacEnableManualSendVal = (document.getElementById('input-digisac-enable-manual-send') as HTMLInputElement).checked;
-      const digisacEnableChatHistoryVal = (document.getElementById('input-digisac-enable-chat-history') as HTMLInputElement).checked;
-      const digisacEnableVouchersVal = (document.getElementById('input-digisac-enable-vouchers') as HTMLInputElement).checked;
-      const digisacEnableRoutingVal = (document.getElementById('input-digisac-enable-routing') as HTMLInputElement).checked;
-      const digisacEnableBotTriggersVal = (document.getElementById('input-digisac-enable-bot-triggers') as HTMLInputElement).checked;
-      const digisacEnableWebhooksVal = (document.getElementById('input-digisac-enable-webhooks') as HTMLInputElement).checked;
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Salvando...', async () => {
+        const digisacDomainVal = (document.getElementById('input-digisac-domain') as HTMLInputElement).value;
+        const digisacServiceIdVal = (document.getElementById('input-digisac-service-id') as HTMLInputElement).value;
+        const digisacTokenVal = (document.getElementById('input-digisac-token') as HTMLInputElement).value;
+        const digisacEnableManualSendVal = (document.getElementById('input-digisac-enable-manual-send') as HTMLInputElement).checked;
+        const digisacEnableChatHistoryVal = (document.getElementById('input-digisac-enable-chat-history') as HTMLInputElement).checked;
+        const digisacEnableVouchersVal = (document.getElementById('input-digisac-enable-vouchers') as HTMLInputElement).checked;
+        const digisacEnableRoutingVal = (document.getElementById('input-digisac-enable-routing') as HTMLInputElement).checked;
+        const digisacEnableBotTriggersVal = (document.getElementById('input-digisac-enable-bot-triggers') as HTMLInputElement).checked;
+        const digisacEnableWebhooksVal = (document.getElementById('input-digisac-enable-webhooks') as HTMLInputElement).checked;
 
-      const payload = {
-        digisac_domain: digisacDomainVal,
-        digisac_service_id: digisacServiceIdVal,
-        digisac_token: digisacTokenVal,
-        digisac_enable_manual_send: digisacEnableManualSendVal,
-        digisac_enable_chat_history: digisacEnableChatHistoryVal,
-        digisac_enable_vouchers: digisacEnableVouchersVal,
-        digisac_enable_routing: digisacEnableRoutingVal,
-        digisac_enable_bot_triggers: digisacEnableBotTriggersVal,
-        digisac_enable_webhooks: digisacEnableWebhooksVal
-      };
+        const payload = {
+          digisac_domain: digisacDomainVal,
+          digisac_service_id: digisacServiceIdVal,
+          digisac_token: digisacTokenVal,
+          digisac_enable_manual_send: digisacEnableManualSendVal,
+          digisac_enable_chat_history: digisacEnableChatHistoryVal,
+          digisac_enable_vouchers: digisacEnableVouchersVal,
+          digisac_enable_routing: digisacEnableRoutingVal,
+          digisac_enable_bot_triggers: digisacEnableBotTriggersVal,
+          digisac_enable_webhooks: digisacEnableWebhooksVal
+        };
 
-      try {
-        const { error } = await supabase
-          .from('global_settings')
-          .update(payload)
-          .eq('id', this.settings.id);
+        try {
+          const { error } = await supabase
+            .from('global_settings')
+            .update(payload)
+            .eq('id', this.settings!.id);
 
-        if (error) throw error;
+          if (error) throw error;
 
-        this.showToast('Configurações do DigiSac salvas!', 'success');
-        await this.loadSettings();
-        this.render();
-        this.setupEventListeners();
-      } catch (err: any) {
-        console.error('Erro ao salvar integrações:', err);
-        this.showToast('Falha ao salvar integrações.', 'error');
-      }
+          this.formDirty = false;
+          this.showToast('Configurações do DigiSac salvas!', 'success');
+          await this.loadSettings();
+          this.render();
+          this.setupEventListeners();
+        } catch (err: any) {
+          console.error('Erro ao salvar integrações:', err);
+          this.showToast('Falha ao salvar integrações.', 'error');
+        }
+      });
     });
 
     // Testar Digisac
@@ -985,33 +1016,40 @@ export class ConfiguracoesPage {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('novo-consultor-overlay')?.remove();
     document.body.appendChild(overlay);
 
     setTimeout(() => {
       overlay.classList.add('opacity-100');
-      document.getElementById('novo-consultor-card')?.classList.remove('scale-95');
-      document.getElementById('novo-consultor-card')?.classList.add('scale-100');
+      overlay.querySelector('#novo-consultor-card')?.classList.remove('scale-95');
+      overlay.querySelector('#novo-consultor-card')?.classList.add('scale-100');
     }, 10);
 
-    document.getElementById('btn-nc-cancel')?.addEventListener('click', () => this.fecharModalNovoConsultor());
+    this.modalDismissCleanup = attachModalDismiss({
+      overlay,
+      onClose: () => this.fecharModalNovoConsultor()
+    });
+    overlay.querySelector('#btn-nc-cancel')?.addEventListener('click', () => this.fecharModalNovoConsultor());
 
     // Submit handler para o cadastro
-    const form = document.getElementById('form-novo-consultor') as HTMLFormElement;
+    const form = overlay.querySelector('#form-novo-consultor') as HTMLFormElement;
     setupFormValidation('form-novo-consultor', [
       { id: 'input-nc-email', type: 'email' }
     ]);
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
       
-      const submitBtn = document.getElementById('btn-nc-submit') as HTMLButtonElement;
-      const nome = (document.getElementById('input-nc-nome') as HTMLInputElement).value;
-      const email = (document.getElementById('input-nc-email') as HTMLInputElement).value;
-      const role = (document.getElementById('select-nc-role') as HTMLSelectElement).value as any;
-      const senha = (document.getElementById('input-nc-senha') as HTMLInputElement).value;
-      const participaEscala = (document.getElementById('input-nc-participa-escala') as HTMLInputElement)?.checked ?? true;
-      const participaMetricas = (document.getElementById('input-nc-participa-metricas') as HTMLInputElement)?.checked ?? true;
-      const acessoFinanceiro = (document.getElementById('input-nc-acesso-financeiro') as HTMLInputElement)?.checked || role === 'financeiro';
-      const acessoConciliacaoMov = (document.getElementById('input-nc-acesso-conciliacao-movimentar') as HTMLInputElement)?.checked === true;
+      const submitBtn = overlay.querySelector('#btn-nc-submit') as HTMLButtonElement;
+      const nome = (overlay.querySelector('#input-nc-nome') as HTMLInputElement).value;
+      const email = (overlay.querySelector('#input-nc-email') as HTMLInputElement).value;
+      const role = (overlay.querySelector('#select-nc-role') as HTMLSelectElement).value as any;
+      const senha = (overlay.querySelector('#input-nc-senha') as HTMLInputElement).value;
+      const participaEscala = (overlay.querySelector('#input-nc-participa-escala') as HTMLInputElement)?.checked ?? true;
+      const participaMetricas = (overlay.querySelector('#input-nc-participa-metricas') as HTMLInputElement)?.checked ?? true;
+      const acessoFinanceiro = (overlay.querySelector('#input-nc-acesso-financeiro') as HTMLInputElement)?.checked || role === 'financeiro';
+      const acessoConciliacaoMov = (overlay.querySelector('#input-nc-acesso-conciliacao-movimentar') as HTMLInputElement)?.checked === true;
 
       submitBtn.disabled = true;
       submitBtn.textContent = 'Cadastrando...';
@@ -1057,6 +1095,8 @@ export class ConfiguracoesPage {
    * Fecha o modal de novo consultor com animação
    */
   private fecharModalNovoConsultor(): void {
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
     const overlay = document.getElementById('novo-consultor-overlay');
     const card = document.getElementById('novo-consultor-card');
     if (overlay && card) {
@@ -1200,17 +1240,22 @@ export class ConfiguracoesPage {
       </div>
     `;
 
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('editar-consultor-overlay')?.remove();
     document.body.appendChild(overlay);
 
     // Animação fade-in
     setTimeout(() => {
       overlay.classList.add('opacity-100');
-      document.getElementById('editar-consultor-card')?.classList.remove('scale-95');
-      document.getElementById('editar-consultor-card')?.classList.add('scale-100');
+      overlay.querySelector('#editar-consultor-card')?.classList.remove('scale-95');
+      overlay.querySelector('#editar-consultor-card')?.classList.add('scale-100');
     }, 10);
 
     const fecharECModal = () => {
-      const card = document.getElementById('editar-consultor-card');
+      this.modalDismissCleanup?.();
+      this.modalDismissCleanup = null;
+      const card = overlay.querySelector('#editar-consultor-card');
       if (card) {
         card.classList.remove('scale-100');
         card.classList.add('scale-95');
@@ -1219,8 +1264,9 @@ export class ConfiguracoesPage {
       overlay.classList.add('opacity-0');
       setTimeout(() => overlay.remove(), 300);
     };
+    this.modalDismissCleanup = attachModalDismiss({ overlay, onClose: fecharECModal });
 
-    document.getElementById('btn-ec-cancel')?.addEventListener('click', fecharECModal);
+    overlay.querySelector('#btn-ec-cancel')?.addEventListener('click', fecharECModal);
 
     // Eventos da grade de seleção de avatares no modal
     const setupEditAvatarGridEvents = () => {
@@ -1254,7 +1300,7 @@ export class ConfiguracoesPage {
     const form = overlay.querySelector('#form-editar-consultor') as HTMLFormElement;
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const submitBtn = document.getElementById('btn-ec-submit') as HTMLButtonElement;
+      const submitBtn = overlay.querySelector('#btn-ec-submit') as HTMLButtonElement;
       const nomeVal = ecNomeInput.value.trim();
       const roleVal = (overlay.querySelector('#select-ec-role') as HTMLSelectElement).value as any;
       const ativoVal = (overlay.querySelector('#select-ec-ativo') as HTMLSelectElement).value === 'true';
@@ -1368,7 +1414,7 @@ export class ConfiguracoesPage {
 
     const handleFile = (file: File) => {
       if (!file) return;
-      if (!file.name.endsWith('.csv')) {
+      if (!file.name.toLowerCase().endsWith('.csv')) {
         this.showToast('Por favor, envie apenas arquivos .csv!', 'error');
         return;
       }
@@ -1402,27 +1448,39 @@ export class ConfiguracoesPage {
     });
 
     // Ouvintes dos seletores de mapeamento de colunas
-    ['nome', 'contato', 'atendente', 'tags', 'notas', 'data_viagem', 'valor_proposta'].forEach(field => {
-      const select = document.getElementById(`select-map-${field}`) as HTMLSelectElement;
-      select?.addEventListener('change', () => {
+    this.container.querySelectorAll('.select-mapping-column').forEach(el => {
+      const select = el as HTMLSelectElement;
+      const field = select.getAttribute('data-key');
+      if (!field) return;
+      select.addEventListener('change', () => {
         this.columnMapping[field] = select.value;
         if (field === 'atendente') {
           this.extractUniqueAttendants();
-          this.render();
-          this.setupEventListeners();
-        } else {
-          this.render();
-          this.setupEventListeners();
         }
+        this.render();
+        this.setupEventListeners();
       });
     });
 
     // Ouvintes de mapeamento de atendentes únicos para consultores
-    this.uniqueAttendants.forEach((att, idx) => {
-      const select = document.getElementById(`select-atendente-mapping-${idx}`) as HTMLSelectElement;
-      select?.addEventListener('change', () => {
+    this.container.querySelectorAll('.select-mapping-attendant').forEach(el => {
+      const select = el as HTMLSelectElement;
+      const att = select.getAttribute('data-attendant');
+      if (!att) return;
+      select.addEventListener('change', () => {
         this.attendantMapping[att] = select.value;
       });
+    });
+
+    // Cancelar importação e voltar para o dropzone
+    document.getElementById('btn-cancelar-importacao')?.addEventListener('click', () => {
+      this.parsedHeaders = [];
+      this.csvRows = [];
+      this.uniqueAttendants = [];
+      this.columnMapping = {};
+      this.attendantMapping = {};
+      this.render();
+      this.setupEventListeners();
     });
 
     // Ouvintes de parâmetros gerais
@@ -1442,9 +1500,11 @@ export class ConfiguracoesPage {
     });
 
     // Botão de confirmação de importação
-    const btnConfirmar = document.getElementById('btn-confirmar-importacao');
+    const btnConfirmar = document.getElementById('btn-confirmar-importacao') as HTMLButtonElement | null;
     btnConfirmar?.addEventListener('click', async () => {
-      await this.executeImportFlow();
+      await withButtonLoading(btnConfirmar, '⏳ Importando...', async () => {
+        await this.executeImportFlow();
+      });
     });
   }
 
@@ -1495,9 +1555,14 @@ export class ConfiguracoesPage {
     }
     this.uniqueAttendants = Array.from(uniqueVals);
 
-    // Mapeia automaticamente por correspondência inteligente (fuzzy match)
+    // Mapeia automaticamente por correspondência inteligente preservando escolhas manuais anteriores
+    const prevMapping = { ...this.attendantMapping };
     this.attendantMapping = {};
     this.uniqueAttendants.forEach(att => {
+      if (prevMapping[att] !== undefined) {
+        this.attendantMapping[att] = prevMapping[att];
+        return;
+      }
       if (att === '(Sem Atendente)' || !att) {
         this.attendantMapping[att] = '';
         return;
@@ -2527,9 +2592,8 @@ export class ConfiguracoesPage {
             </div>
 
             <div id="csv-dropzone" class="max-w-md mx-auto p-8 border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-indigo-500 rounded-2xl bg-slate-50/50 dark:bg-slate-800/30 transition text-center cursor-pointer">
-              <input id="input-csv-file" type="file" accept=".csv" class="hidden" />
               <input id="csv-file-input" type="file" accept=".csv" class="hidden" />
-              <label for="input-csv-file" class="cursor-pointer block space-y-2">
+              <label for="csv-file-input" class="cursor-pointer block space-y-2">
                 <span class="block text-3xl">📄</span>
                 <span class="block text-xs font-bold text-indigo-600 dark:text-indigo-400">Clique ou arraste o arquivo CSV aqui</span>
                 <span class="block text-[10px] text-slate-400 font-medium">Delimitado por vírgula (,) ou ponto e vírgula (;)</span>
@@ -2564,7 +2628,7 @@ export class ConfiguracoesPage {
                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">${field.label}</label>
                     <select data-key="${field.key}" class="select-mapping-column w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-xs font-semibold text-slate-800 dark:text-slate-200">
                       <option value="">-- Não Mapear --</option>
-                      ${this.parsedHeaders.map(h => `<option value="${h}" ${selectedVal === h ? 'selected' : ''}>${h}</option>`).join('')}
+                      ${this.parsedHeaders.map(h => `<option value="${escapeHtml(h)}" ${selectedVal === h ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('')}
                     </select>
                   </div>
                 `;
@@ -2575,7 +2639,7 @@ export class ConfiguracoesPage {
             <div class="border-t border-slate-100 dark:border-slate-800 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">Destino Padrão</label>
-                <input id="input-default-destino" type="text" value="${this.defaultDestino}" class="w-full px-3 py-2 border rounded-lg text-xs font-semibold" />
+                <input id="input-default-destino" type="text" value="${escapeHtml(this.defaultDestino)}" class="w-full px-3 py-2 border rounded-lg text-xs font-semibold" />
               </div>
 
               <div>
@@ -2607,10 +2671,10 @@ export class ConfiguracoesPage {
                     const assignedId = this.attendantMapping[att] || '';
                     return `
                       <div class="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/60 dark:border-slate-700">
-                        <span class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1 truncate">DIGISAC: ${att}</span>
-                        <select data-attendant="${att}" class="select-mapping-attendant w-full px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-xs font-semibold">
+                        <span class="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1 truncate">DIGISAC: ${escapeHtml(att)}</span>
+                        <select data-attendant="${escapeHtml(att)}" class="select-mapping-attendant w-full px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-xs font-semibold">
                           <option value="">-- Atribuir a Mim --</option>
-                          ${this.consultores.map(c => `<option value="${c.id}" ${assignedId === c.id ? 'selected' : ''}>${c.nome}</option>`).join('')}
+                          ${this.consultores.map(c => `<option value="${c.id}" ${assignedId === c.id ? 'selected' : ''}>${escapeHtml(c.nome)}</option>`).join('')}
                         </select>
                       </div>
                     `;
@@ -2644,10 +2708,15 @@ export class ConfiguracoesPage {
     });
 
     const form = document.getElementById('form-automacoes') as HTMLFormElement;
+    form?.addEventListener('input', () => { this.formDirty = true; });
+    form?.addEventListener('change', () => { this.formDirty = true; });
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
 
       if (!this.settings) return;
+      const submitBtn = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      await withButtonLoading(submitBtn, '⏳ Salvando...', async () => {
+        if (!this.settings) return;
 
       const tempoDesistenciaInput = document.getElementById('input-tempo-desistencia') as HTMLInputElement;
       const slaPreInput = document.getElementById('input-sla-pre') as HTMLInputElement;
@@ -2736,6 +2805,7 @@ export class ConfiguracoesPage {
 
         if (updateError) throw updateError;
 
+        this.formDirty = false;
         this.showToast('Automações salvas com sucesso!', 'success');
         await this.loadSettings();
         this.render();
@@ -2749,6 +2819,7 @@ export class ConfiguracoesPage {
           this.showToast(err?.message ? `Falha ao salvar automações: ${err.message}` : 'Falha ao salvar as configurações de automações.', 'error');
         }
       }
+      });
     });
   }
 }

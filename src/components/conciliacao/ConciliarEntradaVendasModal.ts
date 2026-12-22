@@ -3,6 +3,7 @@ import { NaturezaAlocacaoVenda, ResumoConciliacaoVenda } from '../../types';
 import { calcularSugestoesEntradaParaVendas } from '../../utils/conciliacaoVendasHelper';
 import { showCustomAlert, showCustomConfirm } from '../../services/dialog';
 import { escapeHtml } from '../../utils/textHelper';
+import { attachModalDismiss } from '../../utils/modalHelper';
 
 interface AlocacaoRascunhoVenda {
   venda: ResumoConciliacaoVenda;
@@ -23,6 +24,7 @@ interface AlocacaoRascunhoEntrada {
 
 export class ConciliarEntradaVendasModal {
   private static overlay: HTMLElement | null = null;
+  private static modalDismissCleanup: (() => void) | null = null;
   private static modo: 'por_entrada' | 'por_venda' = 'por_entrada';
   private static transacaoAlvo: ExtratoTransacao | null = null;
   private static vendasDisponiveis: ResumoConciliacaoVenda[] = [];
@@ -45,6 +47,7 @@ export class ConciliarEntradaVendasModal {
     this.transacaoAlvo = transacao;
     this.vendasDisponiveis = vendas;
     this.alocacoesVendas.clear();
+    this.alocacoesEntradas.clear();
     this.onSucessoCallback = onSucesso || null;
     this.montarOverlay();
     this.renderPorEntrada();
@@ -58,6 +61,7 @@ export class ConciliarEntradaVendasModal {
     this.modo = 'por_venda';
     this.vendaAlvo = venda;
     this.entradasDisponiveis = entradasComSaldo;
+    this.alocacoesVendas.clear();
     this.alocacoesEntradas.clear();
     this.onSucessoCallback = onSucesso || null;
     this.montarOverlay();
@@ -65,6 +69,9 @@ export class ConciliarEntradaVendasModal {
   }
 
   private static montarOverlay(): void {
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    document.getElementById('modal-conciliar-nn-overlay')?.remove();
     this.overlay = document.createElement('div');
     this.overlay.id = 'modal-conciliar-nn-overlay';
     this.overlay.className = 'fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -75,6 +82,11 @@ export class ConciliarEntradaVendasModal {
       </div>
     `;
     document.body.appendChild(this.overlay);
+    this.modalDismissCleanup = attachModalDismiss({
+      overlay: this.overlay,
+      onClose: () => this.fechar(),
+      hasUnsavedChanges: () => this.alocacoesVendas.size > 0 || this.alocacoesEntradas.size > 0
+    });
     requestAnimationFrame(() => {
       this.overlay?.classList.remove('opacity-0');
       document.getElementById('modal-conciliar-nn-card')?.classList.remove('scale-95');
@@ -798,12 +810,17 @@ export class ConciliarEntradaVendasModal {
   }
 
   public static fechar(): void {
-    if (this.overlay) {
-      this.overlay.classList.add('opacity-0');
-      document.getElementById('modal-conciliar-nn-card')?.classList.add('scale-95');
+    this.modalDismissCleanup?.();
+    this.modalDismissCleanup = null;
+    this.alocacoesVendas.clear();
+    this.alocacoesEntradas.clear();
+    const el = this.overlay;
+    this.overlay = null;
+    if (el) {
+      el.classList.add('opacity-0');
+      el.querySelector('#modal-conciliar-nn-card')?.classList.add('scale-95');
       setTimeout(() => {
-        this.overlay?.remove();
-        this.overlay = null;
+        el.remove();
       }, 250);
     }
   }

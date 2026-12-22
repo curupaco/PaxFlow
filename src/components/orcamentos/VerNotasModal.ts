@@ -29,7 +29,7 @@ function converterLinks(texto: string): string {
   const urlRegex = /(https?:\/\/[^\s<]+[^#.,?;()\]\s<])/g;
   return textoEscapado.replace(urlRegex, (url) => {
     const label = url.length > 50 ? url.substring(0, 47) + '...' : url;
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-indigo-650 hover:underline dark:text-indigo-400 break-all font-bold">🔗 ${label}</a>`;
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline dark:text-indigo-400 break-all font-bold">🔗 ${label}</a>`;
   });
 }
 
@@ -170,7 +170,7 @@ export class VerNotasModal {
                   <span>Destino:</span> 
                   <div class="flex items-center gap-1.5 min-w-[200px] max-w-[260px]">
                     <input id="edit-orc-destino-inline" type="text" value="${orc.destino || ''}" class="px-2 py-1 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg text-slate-800 dark:text-slate-100 font-extrabold text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500 w-full font-sans" />
-                    <button id="btn-save-orc-destino-inline" class="px-2.5 py-1 bg-emerald-55 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:hover:bg-emerald-900/30 text-emerald-600 dark:text-emerald-450 rounded-lg border border-emerald-200 dark:border-emerald-900/40 transition text-[9px] font-black uppercase font-sans">Salvar</button>
+                    <button id="btn-save-orc-destino-inline" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:hover:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl border border-emerald-200 dark:border-emerald-900/40 transition text-[9px] font-black uppercase font-sans">Salvar</button>
                   </div>
                 </span>
                 <span class="block">Data da Viagem: <strong class="text-slate-800 dark:text-slate-100">${options.formatarDataBr(orc.dataViagem)}</strong></span>

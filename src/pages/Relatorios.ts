@@ -3,7 +3,9 @@ import { PerfilConsultor, MetaPeriodo, Orcamento, ClaudiaAtendimentoRecord } fro
 import { ClaudiaHandoffService } from '../services/claudiaHandoffService';
 import { InboxService } from '../services/inboxService';
 import { formatIsoDateToBr } from '../utils/masks';import { EditTravelModal } from '../components/dashboard/EditTravelModal';
-import { CommentsService } from '../services/comments';import { confirmUnsavedChanges } from '../components/common/UnsavedChangesModal';import { MetasService } from '../services/metasService';import { VerNotasModal } from '../components/orcamentos/VerNotasModal';import { ViagensDivisoesService } from '../services/viagensDivisoesService';
+import { CommentsService } from '../services/comments';import { confirmUnsavedChanges } from '../components/common/UnsavedChangesModal';
+import { showPaxFlowToast } from '../services/dialog';import { MetasService } from '../services/metasService';import { VerNotasModal } from '../components/orcamentos/VerNotasModal';import { ViagensDivisoesService } from '../services/viagensDivisoesService';
+import { carregarFiltroSessao, salvarFiltroSessao } from '../utils/uiFilterSession';
 import { CampanhasService, FiltrosCampanha, PresetCampanha } from '../services/campanhasService';
 import { RelatoriosOperacoesView, RelatoriosOperacoesContext } from '../components/relatorios/operacoes/RelatoriosOperacoesView';
 import { RelatoriosFinanceiroView, RelatoriosFinanceiroContext } from '../components/relatorios/financeiro/RelatoriosFinanceiroView';
@@ -113,6 +115,7 @@ export class RelatoriosPage {
   // Filter states
   private dataInicio: string = '';
   private dataFim: string = '';
+  private periodoGerencial: { inicio: string; fim: string } | null = null;
   private consultorIdFilter: string = 'todos';
   private filtroContatoEmbarque: 'todos' | 'feitos' | 'pendentes' = 'todos';
   private filtroFaturamentoProduto: string = 'todos';
@@ -211,6 +214,40 @@ export class RelatoriosPage {
       this.perfil = perfil;
       const isAdmin = (this.perfil?.role || '').toLowerCase() === 'admin';
 
+      const sessaoRel = carregarFiltroSessao<{
+        activeTab?: RelatorioTab;
+        dataInicio?: string;
+        dataFim?: string;
+        periodoGerencial?: { inicio: string; fim: string } | null;
+        consultorIdFilter?: string;
+        filtroContatoEmbarque?: 'todos' | 'feitos' | 'pendentes';
+        filtroFaturamentoProduto?: string;
+        filtroFaturamentoRav?: 'todos' | 'com_rav' | 'sem_rav';
+      } | null>(`relatorios-filtros:${this.user?.id || 'anon'}`, null);
+
+      if (sessaoRel) {
+        if (!initialTab && sessaoRel.activeTab) {
+          if (isAdmin || RELATORIOS_PERMITIDOS_CONSULTOR.includes(sessaoRel.activeTab)) {
+            this.activeTab = sessaoRel.activeTab;
+          }
+        }
+        if (sessaoRel.periodoGerencial) {
+          this.periodoGerencial = sessaoRel.periodoGerencial;
+        }
+        const mesmaAbaSalva = !initialTab || sessaoRel.activeTab === this.activeTab;
+        if (mesmaAbaSalva && sessaoRel.dataInicio && sessaoRel.dataFim) {
+          this.dataInicio = sessaoRel.dataInicio;
+          this.dataFim = sessaoRel.dataFim;
+        } else if (this.activeTab !== 'embarques' && sessaoRel.periodoGerencial) {
+          this.dataInicio = sessaoRel.periodoGerencial.inicio;
+          this.dataFim = sessaoRel.periodoGerencial.fim;
+        }
+        if (isAdmin && sessaoRel.consultorIdFilter) this.consultorIdFilter = sessaoRel.consultorIdFilter;
+        if (sessaoRel.filtroContatoEmbarque) this.filtroContatoEmbarque = sessaoRel.filtroContatoEmbarque;
+        if (sessaoRel.filtroFaturamentoProduto) this.filtroFaturamentoProduto = sessaoRel.filtroFaturamentoProduto;
+        if (sessaoRel.filtroFaturamentoRav) this.filtroFaturamentoRav = sessaoRel.filtroFaturamentoRav;
+      }
+
       // Restringe rigidamente o filtro padrão e abas permitidas ao próprio consultor se não for admin
       if (!isAdmin) {
         this.consultorIdFilter = this.user.id;
@@ -230,6 +267,19 @@ export class RelatoriosPage {
       console.error('Erro na inicialização da página de relatórios:', err);
       this.renderAuthError(`Erro interno ao carregar relatórios: ${err.message}`);
     }
+  }
+
+  private salvarFiltrosSessao(): void {
+    salvarFiltroSessao(`relatorios-filtros:${this.user?.id || 'anon'}`, {
+      activeTab: this.activeTab,
+      dataInicio: this.dataInicio,
+      dataFim: this.dataFim,
+      periodoGerencial: this.periodoGerencial,
+      consultorIdFilter: this.consultorIdFilter,
+      filtroContatoEmbarque: this.filtroContatoEmbarque,
+      filtroFaturamentoProduto: this.filtroFaturamentoProduto,
+      filtroFaturamentoRav: this.filtroFaturamentoRav
+    });
   }
 
   public destroy(): void {
@@ -706,12 +756,14 @@ export class RelatoriosPage {
       },
       set consultorIdFilter(val: string) {
         self.consultorIdFilter = val;
+        self.salvarFiltrosSessao();
       },
       get filtroContatoEmbarque() {
         return self.filtroContatoEmbarque;
       },
       set filtroContatoEmbarque(val: 'todos' | 'feitos' | 'pendentes') {
         self.filtroContatoEmbarque = val;
+        self.salvarFiltrosSessao();
       },
       get satisfacaoFiltroCategoria() {
         return self.satisfacaoFiltroCategoria;
@@ -767,13 +819,13 @@ export class RelatoriosPage {
         const container = document.getElementById('report-view-container');
         if (container) {
           container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
-          this.setupEventListeners();
+          this.attachTabEvents();
         }
       },
       exportToCSV: () => {
         this.exportToCSV();
       },
-      onAlterarPeriodo: (dias: number) => {
+      onAlterarPeriodo: async (dias: number) => {
         const periodo = RelatoriosPage.obterPeriodoPadraoEmbarques(dias);
         this.dataInicio = periodo.inicio;
         this.dataFim = periodo.fim;
@@ -784,10 +836,22 @@ export class RelatoriosPage {
         if (inputInicio) inputInicio.value = formatIsoDateToBr(this.dataInicio);
         if (inputFim) inputFim.value = formatIsoDateToBr(this.dataFim);
 
+        if (!this.estaPeriodoEmCache(this.dataInicio, this.dataFim)) {
+          this.loading = true;
+          this.render();
+          await this.loadData(this.dataInicio, this.dataFim);
+          this.loading = false;
+          this.salvarFiltrosSessao();
+          this.render();
+          this.setupEventListeners();
+          return;
+        }
+
+        this.salvarFiltrosSessao();
         const container = document.getElementById('report-view-container');
         if (container) {
           container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
-          this.setupEventListeners();
+          this.attachTabEvents();
         }
       }
     };
@@ -809,12 +873,14 @@ export class RelatoriosPage {
       },
       set filtroFaturamentoProduto(val: string) {
         self.filtroFaturamentoProduto = val;
+        self.salvarFiltrosSessao();
       },
       get filtroFaturamentoRav() {
         return self.filtroFaturamentoRav;
       },
       set filtroFaturamentoRav(val: 'todos' | 'com_rav' | 'sem_rav') {
         self.filtroFaturamentoRav = val;
+        self.salvarFiltrosSessao();
       },
       activeTab: this.activeTab,
       consultorIdFilter: this.consultorIdFilter,
@@ -823,7 +889,7 @@ export class RelatoriosPage {
         const container = document.getElementById('report-view-container');
         if (container) {
           container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
-          this.setupEventListeners();
+          this.attachTabEvents();
         }
       },
       abrirModalOrcamento: (orcId: string) => {
@@ -880,7 +946,7 @@ export class RelatoriosPage {
         const container = document.getElementById('report-view-container');
         if (container) {
           container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
-          this.setupEventListeners();
+          this.attachTabEvents();
         }
       },
       exportToCSV: () => {
@@ -914,7 +980,7 @@ export class RelatoriosPage {
         const container = document.getElementById('report-view-container');
         if (container) {
           container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
-          this.setupEventListeners();
+          this.attachTabEvents();
         }
       },
       loadData: async () => {
@@ -924,7 +990,7 @@ export class RelatoriosPage {
         const container = document.getElementById('report-view-container');
         if (container) {
           container.innerHTML = this.renderActiveTabContent(this.getFilteredData());
-          this.setupEventListeners();
+          this.attachTabEvents();
         }
       }
     };
@@ -1014,18 +1080,20 @@ export class RelatoriosPage {
 
         const previousTab = this.activeTab;
         this.activeTab = tab;
-        this.menuLateralRecolhido = true;
 
-        // Comportamento contextual inteligente para o filtro de datas global
-        if (tab === 'embarques') {
+        // Comportamento contextual inteligente para o filtro de datas global sem perder o período gerencial
+        if (tab === 'embarques' && previousTab !== 'embarques') {
+          this.periodoGerencial = { inicio: this.dataInicio, fim: this.dataFim };
           const periodo = RelatoriosPage.obterPeriodoPadraoEmbarques(30);
           this.dataInicio = periodo.inicio;
           this.dataFim = periodo.fim;
-        } else if (previousTab === 'embarques') {
-          const periodo = RelatoriosPage.obterPeriodoPadraoGeral();
-          this.dataInicio = periodo.inicio;
-          this.dataFim = periodo.fim;
+        } else if (previousTab === 'embarques' && tab !== 'embarques') {
+          const restaurado = this.periodoGerencial || RelatoriosPage.obterPeriodoPadraoGeral();
+          this.dataInicio = restaurado.inicio;
+          this.dataFim = restaurado.fim;
         }
+
+        this.salvarFiltrosSessao();
 
         // Se a nova aba não estiver coberta pelo cache (ex: embarques futuros), busca janela
         if (!this.estaPeriodoEmCache(this.dataInicio, this.dataFim)) {
@@ -1056,6 +1124,9 @@ export class RelatoriosPage {
         const isAdmin = (this.perfil?.role || '').toLowerCase() === 'admin';
         this.dataInicio = dataInicioIso;
         this.dataFim = dataFimIso;
+        if (this.activeTab !== 'embarques') {
+          this.periodoGerencial = { inicio: dataInicioIso, fim: dataFimIso };
+        }
         if (isAdmin && consultorId) {
           this.consultorIdFilter = consultorId;
         } else if (!isAdmin) {
@@ -1070,6 +1141,7 @@ export class RelatoriosPage {
           this.loading = false;
         }
 
+        this.salvarFiltrosSessao();
         this.render();
         this.setupEventListeners();
       },
@@ -1085,9 +1157,14 @@ export class RelatoriosPage {
           const periodo = RelatoriosPage.obterPeriodoPadraoGeral();
           this.dataInicio = periodo.inicio;
           this.dataFim = periodo.fim;
+          this.periodoGerencial = { ...periodo };
         }
 
         this.consultorIdFilter = isAdmin ? 'todos' : (this.user?.id || '');
+        this.filtroFaturamentoProduto = 'todos';
+        this.filtroFaturamentoRav = 'todos';
+        this.satisfacaoFiltroCategoria = 'todos';
+        this.satisfacaoBuscaTexto = '';
 
         if (!this.estaPeriodoEmCache(this.dataInicio, this.dataFim)) {
           this.loading = true;
@@ -1096,6 +1173,7 @@ export class RelatoriosPage {
           this.loading = false;
         }
         
+        this.salvarFiltrosSessao();
         this.render();
         this.setupEventListeners();
       },
@@ -1107,6 +1185,10 @@ export class RelatoriosPage {
       }
     });
 
+    this.attachTabEvents();
+  }
+
+  private attachTabEvents(): void {
     // Ouvintes dos submódulos específicos por aba
     if (['faturamento', 'perdas', 'auditoria'].includes(this.activeTab)) {
       RelatoriosFinanceiroView.attachEvents(this.activeTab, this.getFinanceiroContext());
@@ -1126,32 +1208,7 @@ export class RelatoriosPage {
   }
 
   private showToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
-    let finalMessage = message;
-    if (err) {
-      const translator = (window as any).traduzirErro;
-      const translated = translator ? translator(err) : (err.message || err);
-      if (translated && !message.includes(translated)) {
-        finalMessage = `${message} Detalhes: ${translated}`;
-      }
-    }
-    const toastId = 'paxflow-toast';
-    let toast = document.getElementById(toastId);
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = toastId;
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
-      document.body.appendChild(toast);
-    }
-
-    const isSuccess = type === 'success';
-    toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
-      isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
-    }`;
-    toast.innerHTML = `${isSuccess ? '✅' : '❌'} <span>${finalMessage}</span>`;
-
-    setTimeout(() => {
-      toast!.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
-    }, 4500);
+    showPaxFlowToast(message, type, err);
   }
 
   /**

@@ -6,6 +6,7 @@
 
 import { supabase } from '../../services/supabase';
 import { ReembolsosService } from '../../services/reembolsosService';
+import { attachModalDismiss } from '../../utils/modalHelper';
 import { renderCurrencyInputHTML, parseDoubleBr, formatCurrencyValue, setupFormValidation } from '../../utils/masks';
 
 export interface SolicitarReembolsoModalOptions {
@@ -21,11 +22,14 @@ export interface SolicitarReembolsoModalOptions {
 
 export class SolicitarReembolsoModal {
   private static modalId = 'paxflow-solicitar-reembolso-modal';
+  private static cleanupDismiss: (() => void) | null = null;
 
   public static async abrir(options: SolicitarReembolsoModalOptions): Promise<void> {
     const { viagemId, viagemDescricao, user, showToast, onSucesso, onCancel } = options;
 
     // Remove modal anterior se ainda existir no DOM
+    this.cleanupDismiss?.();
+    this.cleanupDismiss = null;
     const existing = document.getElementById(this.modalId);
     if (existing) existing.remove();
 
@@ -64,10 +68,17 @@ export class SolicitarReembolsoModal {
         </div>
       `;
       document.body.appendChild(modalEl);
-      document.getElementById('btn-close-modal-sem-prod')?.addEventListener('click', () => {
+      const fecharSemProd = () => {
+        this.cleanupDismiss?.();
+        this.cleanupDismiss = null;
         modalEl.remove();
         if (onCancel) onCancel();
+      };
+      this.cleanupDismiss = attachModalDismiss({
+        overlay: modalEl,
+        onClose: fecharSemProd
       });
+      document.getElementById('btn-close-modal-sem-prod')?.addEventListener('click', fecharSemProd);
       return;
     }
 
@@ -191,6 +202,8 @@ export class SolicitarReembolsoModal {
     });
 
     const fechar = (isCancel: boolean = false) => {
+      this.cleanupDismiss?.();
+      this.cleanupDismiss = null;
       modalEl.remove();
       if (isCancel && onCancel) {
         try {
@@ -200,6 +213,15 @@ export class SolicitarReembolsoModal {
         }
       }
     };
+    this.cleanupDismiss = attachModalDismiss({
+      overlay: modalEl,
+      onClose: () => fechar(true),
+      hasUnsavedChanges: () => Boolean(
+        textareaMotivo?.value?.trim() ||
+        selectForma?.value !== 'credito_cliente' ||
+        parseDoubleBr(inputValor.value) !== valorInicial
+      )
+    });
     document.getElementById('btn-fechar-modal-reembolso')?.addEventListener('click', () => fechar(true));
     document.getElementById('modal-btn-cancelar-reembolso')?.addEventListener('click', () => fechar(true));
 

@@ -5,9 +5,42 @@
 
 import { traduzirErro } from '../utils/errorTranslator';
 
+const activeDialogEscStack: Array<() => void> = [];
+let dialogEscCaptureAttached = false;
+
+function ensureDialogEscCapture(): void {
+  if (dialogEscCaptureAttached || typeof document === 'undefined') return;
+  dialogEscCaptureAttached = true;
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || activeDialogEscStack.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof (e as any).stopImmediatePropagation === 'function') {
+      (e as any).stopImmediatePropagation();
+    }
+    const topClose = activeDialogEscStack[activeDialogEscStack.length - 1];
+    topClose();
+  }, true);
+}
+
+function attachBackdropClickGuard(overlay: HTMLElement, onBackdropClose: () => void): void {
+  let pointerDownOnOverlay = false;
+  overlay.addEventListener('mousedown', (e) => {
+    pointerDownOnOverlay = e.target === overlay;
+  });
+  overlay.addEventListener('click', (e) => {
+    if (pointerDownOnOverlay && e.target === overlay) {
+      onBackdropClose();
+    }
+    pointerDownOnOverlay = false;
+  });
+}
+
 export function showCustomAlert(message: string, title: string = 'Aviso'): Promise<void> {
   const translatedMessage = traduzirErro(message);
   return new Promise((resolve) => {
+    ensureDialogEscCapture();
+    document.getElementById('paxflow-alert-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'paxflow-alert-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100000] flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -45,7 +78,13 @@ export function showCustomAlert(message: string, title: string = 'Aviso'): Promi
       }
     }, 10);
 
+    let closed = false;
     const closeAlert = () => {
+      if (closed) return;
+      closed = true;
+      overlay.setAttribute('data-closing', 'true');
+      const idx = activeDialogEscStack.indexOf(escHandler);
+      if (idx !== -1) activeDialogEscStack.splice(idx, 1);
       const card = overlay.querySelector('#paxflow-custom-alert-card') as HTMLElement;
       if (card) {
         card.classList.remove('scale-100');
@@ -58,7 +97,10 @@ export function showCustomAlert(message: string, title: string = 'Aviso'): Promi
         resolve();
       }, 250);
     };
+    const escHandler = () => closeAlert();
+    activeDialogEscStack.push(escHandler);
 
+    attachBackdropClickGuard(overlay, closeAlert);
     overlay.querySelector('#paxflow-alert-btn-ok')?.addEventListener('click', closeAlert);
   });
 }
@@ -69,6 +111,8 @@ export function showCustomConfirm(
   options?: { confirmText?: string; cancelText?: string; isDestructive?: boolean }
 ): Promise<boolean> {
   return new Promise((resolve) => {
+    ensureDialogEscCapture();
+    document.getElementById('paxflow-confirm-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'paxflow-confirm-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100000] flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -126,7 +170,13 @@ export function showCustomConfirm(
       }
     }, 10);
 
+    let closed = false;
     const closeConfirm = (result: boolean) => {
+      if (closed) return;
+      closed = true;
+      overlay.setAttribute('data-closing', 'true');
+      const idx = activeDialogEscStack.indexOf(escHandler);
+      if (idx !== -1) activeDialogEscStack.splice(idx, 1);
       const card = overlay.querySelector('#paxflow-custom-confirm-card') as HTMLElement;
       if (card) {
         card.classList.remove('scale-100');
@@ -139,7 +189,10 @@ export function showCustomConfirm(
         resolve(result);
       }, 250);
     };
+    const escHandler = () => closeConfirm(false);
+    activeDialogEscStack.push(escHandler);
 
+    attachBackdropClickGuard(overlay, () => closeConfirm(false));
     overlay.querySelector('#paxflow-confirm-btn-ok')?.addEventListener('click', () => closeConfirm(true));
     overlay.querySelector('#paxflow-confirm-btn-cancel')?.addEventListener('click', () => closeConfirm(false));
   });
@@ -152,6 +205,8 @@ export function showCustomPrompt(
   placeholder: string = 'Digite aqui...'
 ): Promise<string | null> {
   return new Promise((resolve) => {
+    ensureDialogEscCapture();
+    document.getElementById('paxflow-prompt-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.id = 'paxflow-prompt-overlay';
     overlay.className = 'fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100000] flex items-center justify-center p-4 transition-all duration-300 opacity-0';
@@ -197,7 +252,13 @@ export function showCustomPrompt(
       input?.focus();
     }, 10);
 
+    let closed = false;
     const closePrompt = (result: string | null) => {
+      if (closed) return;
+      closed = true;
+      overlay.setAttribute('data-closing', 'true');
+      const idx = activeDialogEscStack.indexOf(escHandler);
+      if (idx !== -1) activeDialogEscStack.splice(idx, 1);
       const card = overlay.querySelector('#paxflow-custom-prompt-card') as HTMLElement;
       if (card) {
         card.classList.remove('scale-100');
@@ -210,6 +271,10 @@ export function showCustomPrompt(
         resolve(result);
       }, 250);
     };
+    const escHandler = () => closePrompt(null);
+    activeDialogEscStack.push(escHandler);
+
+    attachBackdropClickGuard(overlay, () => closePrompt(null));
 
     overlay.querySelector('#paxflow-prompt-btn-ok')?.addEventListener('click', () => {
       const val = input?.value?.trim() || '';
@@ -225,15 +290,22 @@ let activeToastTimer: any = null;
 /**
  * Exibe um toast padronizado do PaxFlow em tela com gerenciamento seguro de timers para notificações concorrentes
  */
-export function showPaxFlowToast(message: string, type: 'success' | 'error' = 'success'): void {
+export function showPaxFlowToast(message: string, type: 'success' | 'error' = 'success', err?: any): void {
   if (typeof document === 'undefined') return;
-  const translatedMessage = traduzirErro(message);
+  let finalMessage = message;
+  if (err) {
+    const translatedErr = traduzirErro(err);
+    if (translatedErr && !message.includes(translatedErr)) {
+      finalMessage = `${message} Detalhes: ${translatedErr}`;
+    }
+  }
+  const translatedMessage = traduzirErro(finalMessage);
   const toastId = 'paxflow-toast';
   let toast = document.getElementById(toastId);
   if (!toast) {
     toast = document.createElement('div');
     toast.id = toastId;
-    toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
+    toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[100010] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2';
     document.body.appendChild(toast);
   }
 
@@ -244,15 +316,15 @@ export function showPaxFlowToast(message: string, type: 'success' | 'error' = 's
   }
 
   const isSuccess = type === 'success';
-  toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
+  toast.className = `fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[100010] transition-all duration-300 transform translate-y-0 opacity-100 flex items-center gap-2 ${
     isSuccess ? 'bg-emerald-600 shadow-emerald-600/20' : 'bg-rose-600 shadow-rose-600/20'
   }`;
-  toast.innerHTML = `${isSuccess ? '✅' : '❌'} ${translatedMessage}`;
+  toast.textContent = `${isSuccess ? '✅' : '❌'} ${translatedMessage}`;
 
   const duration = isSuccess ? 3500 : 5500;
   activeToastTimer = setTimeout(() => {
     if (toast) {
-      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[99999] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
+      toast.className = 'fixed bottom-5 right-5 px-5 py-3.5 rounded-xl shadow-2xl text-white font-semibold text-sm z-[100010] transition-all duration-300 transform translate-y-10 opacity-0 flex items-center gap-2 pointer-events-none';
     }
     activeToastTimer = null;
   }, duration);
