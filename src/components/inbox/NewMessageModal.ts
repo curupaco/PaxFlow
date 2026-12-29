@@ -1,6 +1,7 @@
 import { supabase } from '../../services/supabase';
 import { PerfilConsultor } from '../../types';
 import { showCustomAlert } from '../../services/dialog';import { InboxService } from '../../services/inboxService';
+import { escapeHtml } from '../../utils/textHelper';
 
 export interface NewMessageModalOptions {
   onSent: () => void;
@@ -10,6 +11,9 @@ export interface NewMessageModalOptions {
     assunto: string;
     messageId?: string;
     threadId?: string;
+    referenciaTipo?: 'viagem' | 'orcamento';
+    referenciaId?: string;
+    referenciaLabel?: string;
   };
 }
 
@@ -120,10 +124,22 @@ export class NewMessageModal {
             <div id="cc-dropdown" class="hidden absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-[70] py-1"></div>
           </div>
 
+          ${options.replyTo?.referenciaId && options.replyTo?.referenciaTipo ? `
+            <div class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/50 text-xs">
+              <span>${options.replyTo.referenciaTipo === 'orcamento' ? '📋' : '✈️'}</span>
+              <span class="font-bold text-indigo-700 dark:text-indigo-300">
+                Vínculo mantido (${options.replyTo.referenciaTipo === 'orcamento' ? 'Orçamento' : 'Viagem'}):
+              </span>
+              <span class="font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                ${escapeHtml(options.replyTo.referenciaLabel || options.replyTo.referenciaId)}
+              </span>
+            </div>
+          ` : ''}
+
           <!-- SUBJECT FIELD -->
           <div class="space-y-1">
             <label class="block text-xs font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">Assunto</label>
-            <input id="msg-subject-input" type="text" value="${subjectVal}" placeholder="Digite o assunto..." class="w-full px-4 py-2.5 text-sm font-semibold border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 focus:border-indigo-500 focus:outline-none text-slate-700 dark:text-slate-200">
+            <input id="msg-subject-input" type="text" value="${escapeHtml(subjectVal)}" placeholder="Digite o assunto..." class="w-full px-4 py-2.5 text-sm font-semibold border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50/50 dark:bg-slate-950/20 focus:border-indigo-500 focus:outline-none text-slate-700 dark:text-slate-200">
           </div>
 
           <!-- BODY FIELD -->
@@ -501,6 +517,22 @@ export class NewMessageModal {
         const orcamentoId = linkVal.startsWith('orcamento:') ? linkVal.split(':')[1] : null;
         const viagemId = linkVal.startsWith('viagem:') ? linkVal.split(':')[1] : null;
 
+        let refTipo: 'viagem' | 'orcamento' | null = options.replyTo?.referenciaTipo || null;
+        let refId: string | null = options.replyTo?.referenciaId || null;
+        let refLabel: string | null = options.replyTo?.referenciaLabel || null;
+
+        if (!refId && orcamentoId) {
+          const orcRef = orcamentos.find(o => o.id === orcamentoId);
+          refTipo = 'orcamento';
+          refId = orcamentoId;
+          refLabel = InboxService.formatarReferenciaItem('orcamento', orcRef) || null;
+        } else if (!refId && viagemId) {
+          const viaRef = viagens.find(v => v.id === viagemId);
+          refTipo = 'viagem';
+          refId = viagemId;
+          refLabel = InboxService.formatarReferenciaItem('viagem', viaRef) || null;
+        }
+
         await InboxService.sendDirectMessage({
           remetenteId: currentUser.id,
           senderNome,
@@ -509,6 +541,9 @@ export class NewMessageModal {
           conteudo,
           replyToMessageId: options.replyTo?.messageId,
           replyToThreadId: options.replyTo?.threadId,
+          referenciaTipo: refTipo,
+          referenciaId: refId,
+          referenciaLabel: refLabel,
           lembrete: (chkAgendar?.checked && dataLembrete) ? {
             dataLembrete,
             periodo,

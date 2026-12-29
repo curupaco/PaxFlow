@@ -5,6 +5,7 @@ import { InboxService } from '../../services/inboxService';
 import { EscalaService } from '../../services/escalaService';
 import { supabase } from '../../services/supabase';
 import { SendTemplateMessageModal } from '../dashboard/SendTemplateMessageModal';
+import { escapeHtml } from '../../utils/textHelper';
 
 export interface EmailReaderModalOptions {
   onArchive: (item: AlertItem) => Promise<void>;
@@ -63,6 +64,11 @@ export class EmailReaderModal {
     const lastMessage = threadMessages.length > 0 ? threadMessages[threadMessages.length - 1] : null;
 
     const firstMsg = threadMessages.length > 0 ? threadMessages[0] : null;
+    const msgComRef = threadMessages.find(m => m.referencia_id && m.referencia_tipo) || null;
+    const refTipo = item.referenciaTipo || msgComRef?.referencia_tipo || undefined;
+    const refId = item.referenciaId || msgComRef?.referencia_id || undefined;
+    const refLabel = item.referenciaLabel || msgComRef?.referencia_label || '';
+
     const headerAvatar = (firstMsg && firstMsg.remetente?.avatar_url) 
       ? firstMsg.remetente.avatar_url 
       : (item.senderAvatar || undefined);
@@ -107,8 +113,33 @@ export class EmailReaderModal {
           
           <!-- Subject -->
           <h2 class="text-lg font-black text-slate-800 dark:text-slate-100 tracking-tight leading-snug">
-            ${item.title}
+            ${escapeHtml(item.title)}
           </h2>
+
+          ${refId && refTipo ? `
+            <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/50">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-sm shrink-0 shadow-xs">
+                  ${refTipo === 'orcamento' ? '📋' : '✈️'}
+                </span>
+                <div class="min-w-0">
+                  <span class="block text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    ${refTipo === 'orcamento' ? 'Orçamento Vinculado' : 'Viagem Vinculada'}
+                  </span>
+                  <span class="block text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                    ${escapeHtml(refLabel || (refTipo === 'orcamento' ? 'Orçamento vinculado' : 'Viagem vinculada'))}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="inbox-deep-link h-[36px] px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition shadow-md shadow-indigo-600/15 active:scale-95 cursor-pointer shrink-0"
+                ${refTipo === 'orcamento' ? `data-orcamento-id="${escapeHtml(refId)}"` : `data-viagem-id="${escapeHtml(refId)}"`}
+              >
+                ${refTipo === 'orcamento' ? 'Abrir Orçamento' : 'Abrir Viagem'}
+              </button>
+            </div>
+          ` : ''}
 
           <!-- Email headers -->
           <div class="flex items-center gap-3.5 border-b border-slate-100 dark:border-slate-800/80 pb-5">
@@ -327,7 +358,10 @@ export class EmailReaderModal {
             senderId: replyPartnerId,
             sender: replyPartnerName,
             title: replyTitle,
-            threadId: replyThreadId
+            threadId: replyThreadId,
+            referenciaTipo: refTipo,
+            referenciaId: refId,
+            referenciaLabel: refLabel || undefined
           });
         } catch (err) {
           console.error('Erro ao abrir resposta da mensagem:', err);

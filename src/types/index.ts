@@ -627,6 +627,9 @@ export interface AlertItem {
   senderId?: string; // ID do remetente original
   parentId?: string;
   threadId?: string;
+  referenciaTipo?: 'viagem' | 'orcamento';
+  referenciaId?: string;
+  referenciaLabel?: string;
   solicitacaoStatus?: 'pendente_colega' | 'pendente_admin' | 'pendente_consultor' | 'aprovado' | 'recusado';
   calendarOnly?: boolean;
   calendarCategory?: 'embarque_agenda' | 'sla_acao' | 'retorno_agenda';

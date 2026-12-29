@@ -9,6 +9,28 @@ import { ContatosEmbarqueService } from './contatosEmbarqueService';
 
 export class InboxService {
   /**
+   * Formata uma etiqueta curta e identificável para Viagem ou Orçamento (ex: "#1042 — Orlando (João Silva)")
+   */
+  public static formatarReferenciaItem(tipo: 'viagem' | 'orcamento', registro: any): string {
+    if (!registro) return '';
+    const codigo = registro.codigo_ref || registro.codigoRef || '';
+    const destino = (registro.destino || '').trim();
+    const cliente = (
+      registro.cliente?.nome ||
+      registro.nome_cliente ||
+      registro.nomeCliente ||
+      ''
+    ).trim();
+
+    const partes: string[] = [];
+    if (codigo) partes.push(`#${codigo}`);
+    if (destino) partes.push(destino);
+    let base = partes.join(' — ');
+    if (!base) base = tipo === 'orcamento' ? 'Orçamento' : 'Viagem';
+    return cliente ? `${base} (${cliente})` : base;
+  }
+
+  /**
    * Helper to check passport validity and return status & remaining days
    */
   private static checkPassaporteSLA(validadeStr: string): { status: 'ok' | 'warning' | 'expired'; days: number } {
@@ -1201,6 +1223,49 @@ export class InboxService {
 
       // --- PARTE 4: PROCESSAMENTO DE NOTIFICAÇÕES E MENSAGENS DIRETAS ---
       const notificacoesData: any[] = notificacoesRes?.data || [];
+      const notificacoesEnviadasPre: any[] = notificacoesEnviadasRes?.data || [];
+      const viagensRefMap = new Map<string, any>();
+      ((viagensRes?.data || []) as any[]).forEach((v: any) => {
+        if (v?.id) viagensRefMap.set(v.id, v);
+      });
+      const orcamentosRefMap = new Map<string, any>();
+
+      // Coletar IDs de viagens e orçamentos citados em menções para enriquecer o assunto e contexto
+      const todasMencoesNotif = [...notificacoesData, ...notificacoesEnviadasPre].filter(
+        (n: any) => n && n.parent_id && (n.tipo_item === 'viagem' || n.tipo_item === 'produto' || n.tipo_item === 'orcamento')
+      );
+      const viagemIdsFaltantes = Array.from(
+        new Set(
+          todasMencoesNotif
+            .filter((n: any) => (n.tipo_item === 'viagem' || n.tipo_item === 'produto') && !viagensRefMap.has(n.parent_id))
+            .map((n: any) => n.parent_id)
+        )
+      );
+      const orcamentoIdsMencoes = Array.from(
+        new Set(
+          todasMencoesNotif
+            .filter((n: any) => n.tipo_item === 'orcamento')
+            .map((n: any) => n.parent_id)
+        )
+      );
+
+      if (viagemIdsFaltantes.length > 0 || orcamentoIdsMencoes.length > 0) {
+        const [vExtraRes, oExtraRes] = await Promise.all([
+          viagemIdsFaltantes.length > 0
+            ? supabase.from('viagens').select('id, codigo_ref, destino, cliente:clientes(nome)').in('id', viagemIdsFaltantes)
+            : Promise.resolve({ data: [] }),
+          orcamentoIdsMencoes.length > 0
+            ? supabase.from('orcamentos').select('id, codigo_ref, destino, nome_cliente, cliente:clientes(nome)').in('id', orcamentoIdsMencoes)
+            : Promise.resolve({ data: [] })
+        ]);
+        ((vExtraRes as any)?.data || []).forEach((v: any) => {
+          if (v?.id) viagensRefMap.set(v.id, v);
+        });
+        ((oExtraRes as any)?.data || []).forEach((o: any) => {
+          if (o?.id) orcamentosRefMap.set(o.id, o);
+        });
+      }
+
       const camps: any[] = campanhasRes?.data || [];
 
       if (camps.length > 0) {
@@ -1356,7 +1421,10 @@ export class InboxService {
             isSent: false,
             senderId: not.mensagem.remetente_id,
             parentId: not.mensagem.parent_id,
-            threadId: not.mensagem.thread_id || not.mensagem.id
+            threadId: not.mensagem.thread_id || not.mensagem.id,
+            referenciaTipo: not.mensagem.referencia_tipo || undefined,
+            referenciaId: not.mensagem.referencia_id || undefined,
+            referenciaLabel: not.mensagem.referencia_label || undefined
           });
           return;
         }
@@ -1369,26 +1437,34 @@ export class InboxService {
 
         let itemLabel = 'Item';
         let linkAttr = '';
+        let refTipo: 'viagem' | 'orcamento' | undefined;
+        let refLabel = '';
         if (not.tipo_item === 'orcamento') {
           itemLabel = 'Orçamento';
           linkAttr = `data-orcamento-id="${not.parent_id}"`;
+          refTipo = 'orcamento';
+          refLabel = InboxService.formatarReferenciaItem('orcamento', orcamentosRefMap.get(not.parent_id));
         } else if (not.tipo_item === 'viagem') {
           itemLabel = 'Viagem';
           linkAttr = `data-viagem-id="${not.parent_id}"`;
+          refTipo = 'viagem';
+          refLabel = InboxService.formatarReferenciaItem('viagem', viagensRefMap.get(not.parent_id));
         } else if (not.tipo_item === 'produto') {
           itemLabel = 'Produto';
           linkAttr = `data-viagem-id="${not.parent_id}"`;
+          refTipo = 'viagem';
+          refLabel = InboxService.formatarReferenciaItem('viagem', viagensRefMap.get(not.parent_id));
         }
 
         list.push({
           id: `mention-${not.id}`,
           type: 'mention',
-          title: `💬 Menção em ${itemLabel}`,
+          title: `💬 Menção em ${itemLabel}${refLabel ? ` • ${refLabel}` : ''}`,
           sender: authorName,
           senderAvatar: authorAvatar,
           dateStr: dataFormatada,
-          subject: `Você foi mencionado(a) por ${authorName}.`,
-          body: `O consultor <strong>${authorName}</strong> mencionou você em um comentário no ${itemLabel}:<br><br>
+          subject: refLabel ? `${refLabel} — Você foi mencionado(a) por ${authorName}.` : `Você foi mencionado(a) por ${authorName}.`,
+          body: `O consultor <strong>${authorName}</strong> mencionou você em um comentário no ${itemLabel}${refLabel ? ` (<strong>${refLabel}</strong>)` : ''}:<br><br>
                  <div class="pl-3 border-l-4 border-indigo-500 italic text-slate-600 dark:text-slate-400 py-1.5 bg-slate-50 dark:bg-slate-800/40 rounded-r-lg my-3">
                    "${not.comentario.texto}"
                  </div>
@@ -1402,7 +1478,10 @@ export class InboxService {
           consultorNome: authorName,
           senderId: not.comentario.autor_id || not.comentario.user_id || not.comentario.autor?.id,
           createdAt: not.created_at,
-          eventDate: not.created_at.split('T')[0]
+          eventDate: not.created_at.split('T')[0],
+          referenciaTipo: refTipo,
+          referenciaId: not.parent_id || undefined,
+          referenciaLabel: refLabel || undefined
         });
       });
 
@@ -1441,11 +1520,14 @@ export class InboxService {
           isSent: true,
           senderId: msg.remetente_id,
           parentId: msg.parent_id,
-          threadId: msg.thread_id || msg.id
+          threadId: msg.thread_id || msg.id,
+          referenciaTipo: msg.referencia_tipo || undefined,
+          referenciaId: msg.referencia_id || undefined,
+          referenciaLabel: msg.referencia_label || undefined
         });
       });
 
-      const notificacoesEnviadas: any[] = notificacoesEnviadasRes?.data || [];
+      const notificacoesEnviadas: any[] = notificacoesEnviadasPre;
 
       notificacoesEnviadas.forEach((not: any) => {
         if (!not.comentario) return;
@@ -1454,8 +1536,17 @@ export class InboxService {
         const destName = not.destinatario?.nome || 'Colega';
         const itemLabel = not.tipo_item === 'orcamento' ? 'Orçamento' : (not.tipo_item === 'viagem' ? 'Viagem' : 'Produto');
         let linkAttr = '';
-        if (not.tipo_item === 'orcamento') linkAttr = `data-orcamento-id="${not.parent_id}"`;
-        else linkAttr = `data-viagem-id="${not.parent_id}"`;
+        let refTipo: 'viagem' | 'orcamento' = 'viagem';
+        let refLabel = '';
+        if (not.tipo_item === 'orcamento') {
+          linkAttr = `data-orcamento-id="${not.parent_id}"`;
+          refTipo = 'orcamento';
+          refLabel = InboxService.formatarReferenciaItem('orcamento', orcamentosRefMap.get(not.parent_id));
+        } else {
+          linkAttr = `data-viagem-id="${not.parent_id}"`;
+          refTipo = 'viagem';
+          refLabel = InboxService.formatarReferenciaItem('viagem', viagensRefMap.get(not.parent_id));
+        }
 
         const isSentByMe = not.comentario.autor_id === user.id;
         const authorProfile = profilesMap.get(not.comentario.autor_id);
@@ -1464,12 +1555,12 @@ export class InboxService {
         list.push({
           id: `sent-mention-${not.id}`,
           type: 'mention',
-          title: `💬 Menção Enviada em ${itemLabel}`,
+          title: `💬 Menção Enviada em ${itemLabel}${refLabel ? ` • ${refLabel}` : ''}`,
           sender: authorName,
           senderAvatar: authorProfile?.avatar_url,
           dateStr: dataFormatada,
-          subject: `Para: ${destName}`,
-          body: `${isSentByMe ? 'Você mencionou' : `${authorName} mencionou`} <strong>${destName}</strong> em um comentário no ${itemLabel}:<br><br>
+          subject: refLabel ? `${refLabel} — Para: ${destName}` : `Para: ${destName}`,
+          body: `${isSentByMe ? 'Você mencionou' : `${authorName} mencionou`} <strong>${destName}</strong> em um comentário no ${itemLabel}${refLabel ? ` (<strong>${refLabel}</strong>)` : ''}:<br><br>
                  <div class="pl-3 border-l-4 border-indigo-500 italic text-slate-600 dark:text-slate-400 py-1.5 bg-slate-50 dark:bg-slate-800/40 rounded-r-lg my-3">
                    "${not.comentario.texto}"
                  </div>
@@ -1485,7 +1576,10 @@ export class InboxService {
           createdAt: not.created_at,
           eventDate: not.created_at.split('T')[0],
           recipientsHtml: `Para: ${destName}`,
-          isSent: true
+          isSent: true,
+          referenciaTipo: refTipo,
+          referenciaId: not.parent_id || undefined,
+          referenciaLabel: refLabel || undefined
         });
       });
 
@@ -2042,6 +2136,9 @@ export class InboxService {
       conteudo,
       replyToMessageId,
       replyToThreadId,
+      referenciaTipo,
+      referenciaId,
+      referenciaLabel,
       lembrete
     } = params;
 
@@ -2053,31 +2150,42 @@ export class InboxService {
     // Validar parent_id preventivamente na tabela mensagens_diretas (evitando erro 23503)
     let validParentId: string | null = null;
     let validThreadId: string | null = replyToThreadId || null;
+    let resolvedRefTipo: 'viagem' | 'orcamento' | null = referenciaTipo || null;
+    let resolvedRefId: string | null = referenciaId || null;
+    let resolvedRefLabel: string | null = referenciaLabel || null;
 
     if (replyToMessageId) {
       try {
         const { data: parentCheck } = await supabase
           .from('mensagens_diretas')
-          .select('id, thread_id')
+          .select('id, thread_id, referencia_tipo, referencia_id, referencia_label')
           .eq('id', replyToMessageId)
           .maybeSingle();
 
         if (parentCheck) {
           validParentId = parentCheck.id;
           if (!validThreadId) validThreadId = parentCheck.thread_id || parentCheck.id;
+          if (!resolvedRefId && parentCheck.referencia_id) {
+            resolvedRefTipo = parentCheck.referencia_tipo || null;
+            resolvedRefId = parentCheck.referencia_id;
+            resolvedRefLabel = parentCheck.referencia_label || null;
+          }
         }
       } catch (e) {
         console.warn('[InboxService] Mensagem pai não encontrada na tabela mensagens_diretas:', e);
       }
     }
 
-    // Criar registro da mensagem direta
+    // Criar registro da mensagem direta (colunas físicas oficiais)
     const messagePayload: any = {
       remetente_id: remetenteId,
       assunto,
       conteudo,
       parent_id: validParentId,
-      thread_id: validThreadId
+      thread_id: validThreadId,
+      referencia_tipo: resolvedRefTipo,
+      referencia_id: resolvedRefId,
+      referencia_label: resolvedRefLabel
     };
 
     let { data: insertedMsg, error: msgErr } = await supabase
@@ -2364,6 +2472,9 @@ export interface SendDirectMessageParams {
   conteudo: string;
   replyToMessageId?: string | null;
   replyToThreadId?: string | null;
+  referenciaTipo?: 'viagem' | 'orcamento' | null;
+  referenciaId?: string | null;
+  referenciaLabel?: string | null;
   lembrete?: {
     dataLembrete: string;
     periodo: string;

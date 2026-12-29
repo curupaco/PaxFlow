@@ -1115,4 +1115,78 @@ describe('InboxService Subcutaneous Flow Tests', () => {
     expect(result).toBeDefined();
     expect(result.id).toBe('msg-schema-test');
   });
+
+  it('deve formatar rótulo identificável de referência para viagem e orçamento', () => {
+    // Setup
+    const viagem = { codigo_ref: 'VIA-0118', destino: 'Orlando', cliente: { nome: 'João Silva' } };
+    const orcamento = { destino: 'Paris', nome_cliente: 'Maria Souza' };
+
+    // Action
+    const labelViagem = InboxService.formatarReferenciaItem('viagem', viagem);
+    const labelOrc = InboxService.formatarReferenciaItem('orcamento', orcamento);
+
+    // Assert
+    expect(labelViagem).toBe('#VIA-0118 — Orlando (João Silva)');
+    expect(labelOrc).toBe('Paris (Maria Souza)');
+  });
+
+  it('deve gravar referencia_tipo, referencia_id e referencia_label e herdar referência da mensagem pai na thread', async () => {
+    // Setup
+    let insertedMsgPayload: any = null;
+
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'mensagens_diretas') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: 'msg-pai-1',
+                  thread_id: 'thread-1',
+                  referencia_tipo: 'viagem',
+                  referencia_id: 'viagem-uuid-10',
+                  referencia_label: '#VIA-0118 — Orlando (João Silva)'
+                },
+                error: null
+              })
+            })
+          }),
+          insert: vi.fn((payload: any) => {
+            insertedMsgPayload = payload;
+            return {
+              select: vi.fn().mockReturnValue({
+                single: vi.fn().mockResolvedValue({ data: { id: 'msg-filha-2', ...payload }, error: null })
+              })
+            };
+          }),
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ data: null, error: null })
+          })
+        };
+      }
+      if (table === 'mensagem_destinatarios' || table === 'notificacoes') {
+        return {
+          insert: vi.fn().mockReturnValue({
+            select: vi.fn().mockResolvedValue({ data: [], error: null })
+          })
+        };
+      }
+      return createQueryMock([]);
+    });
+
+    // Action
+    const result = await InboxService.sendDirectMessage({
+      remetenteId: 'consultor-1',
+      recipients: ['consultor-2'],
+      assunto: 'Re: 💬 Menção em Viagem • #VIA-0118 — Orlando (João Silva)',
+      conteudo: 'Ajustado como MKP!',
+      replyToMessageId: 'msg-pai-1'
+    });
+
+    // Assert
+    expect(result.id).toBe('msg-filha-2');
+    expect(insertedMsgPayload.referencia_tipo).toBe('viagem');
+    expect(insertedMsgPayload.referencia_id).toBe('viagem-uuid-10');
+    expect(insertedMsgPayload.referencia_label).toBe('#VIA-0118 — Orlando (João Silva)');
+  });
 });

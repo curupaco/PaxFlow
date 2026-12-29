@@ -1546,7 +1546,10 @@ export class InboxPage {
           senderNome: replyItem.sender || 'Consultor',
           assunto: replyItem.title || 'Mensagem Direta',
           messageId: replyItem.targetId,
-          threadId: replyItem.threadId
+          threadId: replyItem.threadId,
+          referenciaTipo: replyItem.referenciaTipo,
+          referenciaId: replyItem.referenciaId,
+          referenciaLabel: replyItem.referenciaLabel
         });
       }
     });
@@ -1555,7 +1558,16 @@ export class InboxPage {
   /**
    * Opens the New Message modal dialog
    */
-  private openNewMessageModal(replyTo?: { senderId: string; senderNome: string; assunto: string; messageId?: string; threadId?: string }): void {
+  private openNewMessageModal(replyTo?: {
+    senderId: string;
+    senderNome: string;
+    assunto: string;
+    messageId?: string;
+    threadId?: string;
+    referenciaTipo?: 'viagem' | 'orcamento';
+    referenciaId?: string;
+    referenciaLabel?: string;
+  }): void {
     NewMessageModal.open({
       replyTo,
       onSent: async () => {
