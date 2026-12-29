@@ -14,6 +14,7 @@ import { CommentsService } from '../services/comments';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { attachModalDismiss, withButtonLoading } from '../utils/modalHelper';
 import { carregarFiltroSessao, salvarFiltroSessao, limparFiltroSessao } from '../utils/uiFilterSession';
+import { resolverLocsViagem } from '../utils/locHelper';
 import { UpsellEngineService } from '../services/upsellEngineService';
 import { ORIGENS_LEAD_PADRAO } from '../controllers/cadastrosController';
 import {
@@ -2723,7 +2724,7 @@ export class OrcamentosPage {
                       <select id="select-viagem-existente" class="w-full px-3.5 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-slate-800 dark:text-slate-100 font-semibold text-sm">
                         ${activeTrips.map(v => `
                           <option value="${v.id}" ${v.isElegivelAgregacao === false ? 'disabled class="text-slate-400 bg-slate-100 dark:bg-slate-900"' : 'class="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100"'} ${v.id === eligibleTrips[0]?.id ? 'selected' : ''}>
-                            ${v.destino} (LOC: ${v.codigo_localizador || 'Sem LOC'}) - R$ ${Number(v.valor_total).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${v.isElegivelAgregacao === false ? `[🔒 ${v.motivoIneligibilidade}]` : ''}
+                            ${v.destino} (LOC: ${resolverLocsViagem(v) || 'Sem LOC'}) - R$ ${Number(v.valor_total).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${v.isElegivelAgregacao === false ? `[🔒 ${v.motivoIneligibilidade}]` : ''}
                           </option>
                         `).join('')}
                       </select>

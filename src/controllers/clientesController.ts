@@ -179,6 +179,8 @@ export function calcularCompletudeCadastral(cliente: any): CompletudeCadastralIn
   };
 }
 
+import { resolverLocsViagem } from '../utils/locHelper';
+
 export interface TimelineEvent {
   id: string;
   data: string;
@@ -251,7 +253,7 @@ export function consolidarLinhaDoTempoCliente(params: {
       data: new Date(dt).toLocaleDateString('pt-BR'),
       dataIso: dt,
       titulo: `Viagem: ${v.destino || 'Viagem'}`,
-      descricao: `Fase: ${statusMap[v.status] || v.status} | LOC: ${v.codigo_localizador || 'Sem LOC'} | Valor: R$ ${Number(v.valor_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+      descricao: `Fase: ${statusMap[v.status] || v.status} | LOC: ${resolverLocsViagem(v) || 'Sem LOC'} | Valor: R$ ${Number(v.valor_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
       icone: '✈️',
       tipo: 'viagem',
       badgeCor: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200'

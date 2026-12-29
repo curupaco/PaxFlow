@@ -1,6 +1,7 @@
 import { RemarcacaoService } from '../../services/remarcacaoService';
 import { RemarcacaoViagemParams } from '../../types';
 import { renderDateInputHTML, renderCurrencyInputHTML, parseDoubleBr, formatBrDateToIso } from '../../utils/masks';
+import { resolverLocsViagem } from '../../utils/locHelper';
 
 export interface RemarcacaoModalOptions {
   viagem: any;
@@ -36,7 +37,7 @@ export class RemarcacaoModal {
     const dataFinBr = this.formatarDataBr(v.data_financeiro);
     const nomePax = v.cliente?.nome || v.cliente_nome || 'Passageiro';
     const destino = v.destino || 'Destino';
-    const loc = v.codigo_localizador || 'Sem LOC';
+    const loc = resolverLocsViagem(v) || 'Sem LOC';
 
     // Extrair trechos aéreos existentes se houver
     const trechosExistentes: any[] = [];

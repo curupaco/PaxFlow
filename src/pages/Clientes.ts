@@ -1787,7 +1787,7 @@ export class ClientesPage {
     try {
       const cliId = this.clienteSelecionado.id;
       const [resViagens, resOrcamentos, resAnexos] = await Promise.all([
-        supabase.from('viagens').select('*').eq('cliente_id', cliId),
+        supabase.from('viagens').select('*, produtos:produtos_viagem(codigo_reserva, dados_adicionais)').eq('cliente_id', cliId),
         supabase.from('orcamentos').select('*').or(`cliente_id.eq.${cliId},clienteId.eq.${cliId}`),
         AnexosService.listarAnexos(undefined, cliId)
       ]);

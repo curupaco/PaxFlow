@@ -1,3 +1,5 @@
+import { resolverLocReembolso } from '../utils/locHelper';
+
 /**
  * ReembolsosController
  * Funções puras de controle, cálculo de SLA e regras de negócio para Reembolsos.
@@ -144,7 +146,7 @@ export function filterReembolsosByTerm(
     const nomeCliente = r.viagem?.cliente?.nome?.toLowerCase() || '';
     const emailCliente = r.viagem?.cliente?.email?.toLowerCase() || '';
     const destino = r.viagem?.destino?.toLowerCase() || '';
-    const loc = r.viagem?.codigo_localizador?.toLowerCase() || '';
+    const loc = (resolverLocReembolso(r) || r.viagem?.codigo_localizador || '').toLowerCase();
     
     // Identificadores de Viagem e Reembolso
     const idReembolso = (r.id || '').toLowerCase();

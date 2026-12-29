@@ -441,7 +441,7 @@ export class OrcamentosService {
 
     const { data: tripsData, error: tripsErr } = await supabase
       .from('viagens')
-      .select('*')
+      .select('*, produtos:produtos_viagem(codigo_reserva, dados_adicionais)')
       .eq('cliente_id', clienteId)
       .not('status', 'in', '("cancelada","concluida")');
 

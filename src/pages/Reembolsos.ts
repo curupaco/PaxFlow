@@ -3,6 +3,7 @@ import { PerfilConsultor } from '../types';
 import { showCustomConfirm, showPaxFlowToast } from '../services/dialog';
 import { renderHelpIcon } from '../utils/helpHelper';
 import { highlightMatch, debounce, escapeHtml } from '../utils/textHelper';
+import { resolverLocReembolso, resolverLocsViagem } from '../utils/locHelper';
 import { 
   formatStatusTratativa, 
   calculateSaldoReembolso,
@@ -173,9 +174,10 @@ export class ReembolsosPage {
             data_volta,
             status,
             consultor_id,
-            cliente:clientes (id, nome, telefone, email)
+            cliente:clientes (id, nome, telefone, email),
+            produtos:produtos_viagem (id, codigo_reserva, dados_adicionais)
           ),
-          produto:produtos_viagem (id, viagem_id, tipo, fornecedor, descricao, codigo_reserva, valor_venda, status)
+          produto:produtos_viagem (id, viagem_id, tipo, fornecedor, descricao, codigo_reserva, dados_adicionais, valor_venda, status)
         `)
         .order('created_at', { ascending: false });
 
@@ -626,11 +628,13 @@ export class ReembolsosPage {
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-                ${this.viagensOrfas.map(v => `
+                ${this.viagensOrfas.map(v => {
+                  const locOrfa = resolverLocsViagem(v);
+                  return `
                   <div class="bg-white/80 dark:bg-slate-900/80 border border-amber-200/80 dark:border-amber-900/40 p-3.5 rounded-xl flex items-center justify-between gap-3">
                     <div class="overflow-hidden">
                       <span class="font-mono text-[10px] font-black text-amber-700 dark:text-amber-400 bg-amber-100/60 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
-                        ${v.codigo_ref || 'VIA'} ${v.codigo_localizador ? `• ${v.codigo_localizador}` : ''}
+                        ${v.codigo_ref || 'VIA'} ${locOrfa ? `• ${locOrfa}` : ''}
                       </span>
                       <strong class="block text-xs font-bold text-slate-800 dark:text-slate-100 truncate mt-1">
                         ${v.destino || 'Destino não informado'}
@@ -643,7 +647,7 @@ export class ReembolsosPage {
                       💸 Abrir Ficha
                     </button>
                   </div>
-                `).join('')}
+                `; }).join('')}
               </div>
             </div>
           ` : ''}
@@ -827,7 +831,7 @@ export class ReembolsosPage {
                                   </span>
                                 ` : ''}
                                 <span class="inline-block px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-extrabold text-[9px] rounded uppercase border border-slate-200/50 dark:border-slate-800">
-                                  LOC: ${highlightMatch(r.viagem?.codigo_localizador || 'S/ LOC', this.buscaTermo)}
+                                  LOC: ${highlightMatch(resolverLocReembolso(r) || 'S/ LOC', this.buscaTermo)}
                                 </span>
                               </div>
                             </a>
@@ -981,7 +985,7 @@ export class ReembolsosPage {
                 </span>
               ` : ''}
               <span class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-500 font-extrabold text-[9px] rounded uppercase">
-                LOC: ${r.viagem?.codigo_localizador || 'S/ LOC'}
+                LOC: ${highlightMatch(resolverLocReembolso(r) || 'S/ LOC', this.buscaTermo)}
               </span>
             </div>
           </div>

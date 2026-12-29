@@ -171,4 +171,26 @@ describe('ReembolsosController - Testes Subcutâneos', () => {
 
     expect(buscaInexistente).toHaveLength(0);
   });
+
+  it('deve filtrar reembolsos pelo codigo_reserva do produto mesmo quando viagem.codigo_localizador estiver vazio', () => {
+    // Setup
+    const reembolsos = [
+      {
+        id: 'rmb-003-uuid',
+        codigo_ref: 'RBS-0014',
+        valor_produto: 2291.38,
+        valor_solicitado: 2291.38,
+        status_tratativa: 'pendente_agencia',
+        produto: { tipo: 'AÉREO FACIAL', fornecedor: 'AZUL LINHAS AEREAS', codigo_reserva: 'AZUL8877' },
+        viagem: { codigo_ref: 'VIA-0375', destino: 'Curitiba, Brasil', codigo_localizador: null, cliente: { nome: 'K2' } }
+      }
+    ];
+
+    // Action
+    const encontrados = filterReembolsosByTerm(reembolsos, 'AZUL8877');
+
+    // Assert
+    expect(encontrados).toHaveLength(1);
+    expect(encontrados[0].id).toBe('rmb-003-uuid');
+  });
 });
