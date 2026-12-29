@@ -27,6 +27,19 @@ export const TURNO_PRESETS: TurnoConfig[] = [
   { codigo: 'F', label: 'Falta / Feriado / Vazio', corClass: 'off' },
 ];
 
+export const TURNO_PRESETS_2027: TurnoConfig[] = [
+  { codigo: '10:00-16:30', label: '10:00 - 16:30', corClass: 'c10' },
+  { codigo: '11:00-17:30', label: '11:00 - 17:30', corClass: 'c10' },
+  { codigo: '12:00-18:30', label: '12:00 - 18:30', corClass: 'c12' },
+  { codigo: '16:30-22:00', label: '16:30 - 22:00', corClass: 'c15' },
+  { codigo: 'Folga', label: 'Folga Semanal', corClass: 'folga' },
+  { codigo: 'Férias', label: 'Período de Férias', corClass: 'ferias' },
+  { codigo: 'Reunião', label: 'Reunião / Evento', corClass: 'event' },
+  { codigo: 'F', label: 'Falta / Feriado / Vazio', corClass: 'off' },
+];
+
+export const ESCALA_ANO_NOVAS_FAIXAS = 2027;
+
 export interface FeriadoInfo {
   dia: number;
   nome: string;
@@ -87,16 +100,30 @@ export class EscalaService {
   }
 
   /**
+   * Retorna os presets de turno vigentes para o ano informado (>= 2027 usa as novas faixas de 6h; < 2027 preserva o histórico)
+   */
+  public static getTurnoPresets(ano: number): TurnoConfig[] {
+    return ano >= ESCALA_ANO_NOVAS_FAIXAS ? TURNO_PRESETS_2027 : TURNO_PRESETS;
+  }
+
+  /**
+   * Retorna o turno padrão inicial ao criar grade de um mês sem registros salvos
+   */
+  public static getTurnoPadrao(ano: number): string {
+    return ano >= ESCALA_ANO_NOVAS_FAIXAS ? '10:00-16:30' : '10-17';
+  }
+
+  /**
    * Helper to get CSS class for a given shift value
    */
   public static getTurnoCls(val: string): string {
     if (!val || val === '-' || val === '—') return 'off';
-    const found = TURNO_PRESETS.find(p => p.codigo === val);
+    const found = TURNO_PRESETS_2027.find(p => p.codigo === val) || TURNO_PRESETS.find(p => p.codigo === val);
     if (found) return found.corClass;
     if (val.startsWith('10') || val.startsWith('11')) return 'c10';
     if (val.startsWith('12') || val.startsWith('13')) return 'c12';
     if (val.startsWith('14')) return 'c14';
-    if (val.startsWith('15')) return 'c15';
+    if (val.startsWith('15') || val.startsWith('16')) return 'c15';
     if (val.toLowerCase().includes('folga')) return 'folga';
     if (val.toLowerCase().includes('féria')) return 'ferias';
     if (val.toLowerCase().includes('reuniã')) return 'event';
@@ -167,8 +194,9 @@ export class EscalaService {
     // Se não houver escala no banco para o mês, popula com consultores reais
     if (!isFromDb || Object.keys(dbLoadedMap).length === 0) {
       if (activeProfilesMap.size > 0) {
+        const turnoPadrao = this.getTurnoPadrao(ano);
         activeProfilesMap.forEach((originalName) => {
-          dbLoadedMap[originalName] = new Array(31).fill('10-17');
+          dbLoadedMap[originalName] = new Array(31).fill(turnoPadrao);
         });
       } else {
         dbLoadedMap = {};
@@ -910,8 +938,8 @@ export class EscalaService {
             ? origMap
             : await this.loadEscalaMensal(anoDestino, mesDestino);
 
-          const t1 = origMap[target.solicitante_nome]?.[diaOrigemIdx] || '10-17';
-          const t2 = destMap[target.destinatario_nome]?.[diaDestinoIdx] || '10-17';
+          const t1 = origMap[target.solicitante_nome]?.[diaOrigemIdx] || this.getTurnoPadrao(anoOrigem);
+          const t2 = destMap[target.destinatario_nome]?.[diaDestinoIdx] || this.getTurnoPadrao(anoDestino);
 
           await this.salvarCelulaEscala(anoOrigem, mesOrigem, target.solicitante_nome, diaOrigemIdx, t2);
           await this.salvarCelulaEscala(anoDestino, mesDestino, target.destinatario_nome, diaDestinoIdx, t1);

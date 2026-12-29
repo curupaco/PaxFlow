@@ -718,7 +718,7 @@ export const HELP_ITEMS: HelpItem[] = [
     modulo: 'escala',
     label: 'Central Administrativa: Escala Mensal da Equipe',
     description: 'Como consultar, filtrar e acompanhar os turnos dos funcionários da agência.',
-    details: 'A aba "Escala de Funcionários" no Inbox reúne o planejamento de trabalho da equipe em uma grade dinâmica:\n\n- **Visualização Mensal**: Exibe os dias do mês (1 a 31) com badges coloridos por turno (10-17, 12-19, 14-21, 15-22, Folga, Férias, Reunião, F).\n- **Rolagem e Destaque**: A coluna de funcionários é fixada à esquerda enquanto você navega horizontalmente pelos dias. O dia atual recebe destaque automático ("Hoje").\n- **Edição da Gestão**: Administradores podem clicar em qualquer célula para alterar o turno selecionando opções predefinidas ou inserindo horários/observações customizadas.'
+    details: 'A aba "Escala de Funcionários" no Inbox reúne o planejamento de trabalho da equipe em uma grade dinâmica:\n\n- **Visualização Mensal**: Exibe os dias do mês (1 a 31) com badges coloridos por turno (histórico até 2026: 10-17, 12-19, 14-21, 15-22; a partir de 01/01/2027: 10:00-16:30, 11:00-17:30, 12:00-18:30, 16:30-22:00, além de Folga, Férias, Reunião, F).\n- **Rolagem e Destaque**: A coluna de funcionários é fixada à esquerda enquanto você navega horizontalmente pelos dias. O dia atual recebe destaque automático ("Hoje").\n- **Edição da Gestão**: Administradores podem clicar em qualquer célula para alterar o turno selecionando opções predefinidas ou inserindo horários/observações customizadas.'
   },
   {
     id: 'escala-solicitacoes-troca',

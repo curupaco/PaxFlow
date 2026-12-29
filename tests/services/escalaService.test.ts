@@ -801,6 +801,35 @@ describe('EscalaService Subcutaneous Tests', () => {
     expect(upsertPayload[1].id).toBe(EscalaService.toValidUUID('plantao-2026-09-07'));
     expect(upsertPayload[1].consultor_nome).toBe('Guto, Maria');
   });
+
+  it('deve aplicar novas faixas a partir de 01/01/2027 preservando o histórico até 2026', async () => {
+    // Setup
+    vi.restoreAllMocks();
+    (supabase.from as any).mockImplementation((table: string) => {
+      if (table === 'profiles') {
+        return createQueryMock([{ id: 'p-1', nome: 'Maria', ativo: true, participa_escala: true }]);
+      }
+      if (table === 'escala_diaria' || table === 'escala_ordem') {
+        return createQueryMock([]);
+      }
+      return createQueryMock([]);
+    });
+
+    // Action
+    const presets2026 = EscalaService.getTurnoPresets(2026).map(p => p.codigo);
+    const presets2027 = EscalaService.getTurnoPresets(2027).map(p => p.codigo);
+    const grade2026 = await EscalaService.loadEscalaMensal(2026, 12);
+    const grade2027 = await EscalaService.loadEscalaMensal(2027, 1);
+
+    // Assert
+    expect(presets2026).toContain('10-17');
+    expect(presets2026).toContain('15-22');
+    expect(presets2027.slice(0, 4)).toEqual(['10:00-16:30', '11:00-17:30', '12:00-18:30', '16:30-22:00']);
+    expect(EscalaService.getTurnoCls('16:30-22:00')).toBe('c15');
+    expect(EscalaService.getTurnoCls('10-17')).toBe('c10');
+    expect(grade2026['Maria'][0]).toBe('10-17');
+    expect(grade2027['Maria'][0]).toBe('10:00-16:30');
+  });
 });
 
 

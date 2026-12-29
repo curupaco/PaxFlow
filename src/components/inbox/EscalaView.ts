@@ -1,6 +1,6 @@
 import { supabase } from '../../services/supabase';
 import { PerfilConsultor, BancoFolgasItem, EventoEscalaItem, FeriadoPlantaoInfo } from '../../types';
-import { EscalaService, TURNO_PRESETS, isSameConsultantName } from '../../services/escalaService';
+import { EscalaService, isSameConsultantName } from '../../services/escalaService';
 import { showCustomConfirm, showCustomAlert } from '../../services/dialog';
 import { formatarDataBR } from '../../utils/messageFormatter';
 import { formatBrDateToIso, formatIsoDateToBr } from '../../utils/masks';
@@ -258,10 +258,16 @@ export class EscalaView {
 
             <!-- Legend Dots -->
             <div class="escala-legend">
-              <span><i class="dot c10"></i> 10–17</span>
-              <span><i class="dot c12"></i> 12–19</span>
-              <span><i class="dot c14"></i> 14–21</span>
-              <span><i class="dot c15"></i> 15–22</span>
+              ${this.escalaAno >= 2027 ? `
+                <span><i class="dot c10"></i> 10:00–16:30 / 11:00–17:30</span>
+                <span><i class="dot c12"></i> 12:00–18:30</span>
+                <span><i class="dot c15"></i> 16:30–22:00</span>
+              ` : `
+                <span><i class="dot c10"></i> 10–17</span>
+                <span><i class="dot c12"></i> 12–19</span>
+                <span><i class="dot c14"></i> 14–21</span>
+                <span><i class="dot c15"></i> 15–22</span>
+              `}
               <span><i class="dot folga"></i> Folga</span>
               <span><i class="dot ferias"></i> Férias</span>
               <span><i class="dot event"></i> Reunião</span>
@@ -779,7 +785,7 @@ export class EscalaView {
               <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Horário / Situação Padrão</label>
               <select id="modal-escala-select" class="w-full text-xs font-semibold p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <option value="">— Vazio / Limpar —</option>
-                ${TURNO_PRESETS.map(p => `
+                ${EscalaService.getTurnoPresets(this.escalaAno).map(p => `
                   <option value="${p.codigo}" ${valorAtual === p.codigo ? 'selected' : ''}>${p.codigo} (${p.label})</option>
                 `).join('')}
               </select>
@@ -787,7 +793,7 @@ export class EscalaView {
 
             <div>
               <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ou Digite Texto Livre / Turno Customizado</label>
-              <input id="modal-escala-custom" type="text" placeholder="Ex: Plantão Franquia, Treinamento às 14h..." value="${TURNO_PRESETS.some(p => p.codigo === valorAtual) ? '' : valorAtual}" class="w-full text-xs font-semibold p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <input id="modal-escala-custom" type="text" placeholder="Ex: Plantão Franquia, Treinamento às 14h..." value="${EscalaService.getTurnoPresets(this.escalaAno).some(p => p.codigo === valorAtual) ? '' : valorAtual}" class="w-full text-xs font-semibold p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
 
             <div>
@@ -888,7 +894,7 @@ export class EscalaView {
               <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Turno Padrão de Trabalho</label>
               <select id="modal-batch-turno" class="w-full text-xs font-semibold p-3 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <option value="">— Vazio / Limpar —</option>
-                ${TURNO_PRESETS.filter(p => !['Folga', 'Férias', 'F'].includes(p.codigo)).map(p => `
+                ${EscalaService.getTurnoPresets(this.escalaAno).filter(p => !['Folga', 'Férias', 'F'].includes(p.codigo)).map(p => `
                   <option value="${p.codigo}">${p.codigo} (${p.label})</option>
                 `).join('')}
               </select>
@@ -1589,10 +1595,10 @@ export class EscalaView {
                   }
 
                   let shiftCls = '';
-                  if (v.includes('10') || v.includes('11')) shiftCls = 'shift-c10';
-                  else if (v.includes('12') || v.includes('13')) shiftCls = 'shift-c12';
-                  else if (v.includes('14')) shiftCls = 'shift-c14';
-                  else if (v.includes('15')) shiftCls = 'shift-c15';
+                  if (v.startsWith('10') || v.startsWith('11')) shiftCls = 'shift-c10';
+                  else if (v.startsWith('12') || v.startsWith('13')) shiftCls = 'shift-c12';
+                  else if (v.startsWith('14')) shiftCls = 'shift-c14';
+                  else if (v.startsWith('15') || v.startsWith('16')) shiftCls = 'shift-c15';
                   else if (v.toLowerCase().includes('folga')) shiftCls = 'shift-folga';
                   else if (v.toLowerCase().includes('féria')) shiftCls = 'shift-ferias';
                   else if (v.toLowerCase().includes('reuniã')) shiftCls = 'shift-event';
@@ -1606,10 +1612,16 @@ export class EscalaView {
 
         <div class="legend">
           <strong>Legenda dos Turnos:</strong>
-          <span class="legend-item"><span class="shift-c10" style="padding: 1px 4px;">10-17 / 11-18</span> Manhã/Tarde</span>
-          <span class="legend-item"><span class="shift-c12" style="padding: 1px 4px;">12-19 / 13-20</span> Intermediário</span>
-          <span class="legend-item"><span class="shift-c14" style="padding: 1px 4px;">14-21</span> Tarde/Noite</span>
-          <span class="legend-item"><span class="shift-c15" style="padding: 1px 4px;">15-22</span> Fechamento</span>
+          ${this.escalaAno >= 2027 ? `
+            <span class="legend-item"><span class="shift-c10" style="padding: 1px 4px;">10:00-16:30 / 11:00-17:30</span> Manhã/Tarde</span>
+            <span class="legend-item"><span class="shift-c12" style="padding: 1px 4px;">12:00-18:30</span> Intermediário</span>
+            <span class="legend-item"><span class="shift-c15" style="padding: 1px 4px;">16:30-22:00</span> Fechamento</span>
+          ` : `
+            <span class="legend-item"><span class="shift-c10" style="padding: 1px 4px;">10-17 / 11-18</span> Manhã/Tarde</span>
+            <span class="legend-item"><span class="shift-c12" style="padding: 1px 4px;">12-19 / 13-20</span> Intermediário</span>
+            <span class="legend-item"><span class="shift-c14" style="padding: 1px 4px;">14-21</span> Tarde/Noite</span>
+            <span class="legend-item"><span class="shift-c15" style="padding: 1px 4px;">15-22</span> Fechamento</span>
+          `}
           <span class="legend-item"><span class="shift-folga" style="padding: 1px 4px;">Folga</span> DSR / Folga</span>
           <span class="legend-item"><span class="shift-ferias" style="padding: 1px 4px;">Férias</span> Férias</span>
           <span class="legend-item"><sup style="color: #d97706; font-weight: bold;">*</sup> Possui Observação</span>
